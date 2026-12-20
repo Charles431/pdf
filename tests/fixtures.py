@@ -71,3 +71,8 @@ c.showPage();c.drawString(140,505,'OLDFRAG');c.save()
 w=PdfWriter(clone_from=out/'layers-input.pdf')
 w.pages[0].cropbox.lower_left=(20,20);w.pages[0].cropbox.upper_right=(520,700)
 w.write(out/'layers.pdf')
+duplicate=Canvas(str(out/'duplicate.pdf'),pagesize=(540,720),invariant=1)
+duplicate.setFont('Helvetica',20)
+for y in (620,621):
+    duplicate.drawString(30,y,'DoubleText')
+duplicate.save()

@@ -41,7 +41,7 @@ with tarfile.open(src,'r|xz') as tar:
         if not item.isfile():continue
         name=item.name.partition('/')[2]
         p=Path(name)
-        if not (name.startswith('LICENSES/') or (name.startswith('src/') and
+        if not (name.startswith('LICENSES/') or (name.startswith(('src/','util/gradientgen/')) and
             re.search(r'license|licence|^COPYING|copyright|README\.ijg|qt_attribution\.json|^FTL\.TXT',p.name,re.I))):continue
         dest=(notices/'qt'/p).resolve()
         if not dest.is_relative_to(notices/'qt'):raise ValueError('Invalid archive path')

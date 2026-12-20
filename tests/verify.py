@@ -53,3 +53,6 @@ for name in ['source','rotated']:
         rect=(0,435,a.width,a.height)
         require(ImageChops.difference(a.crop(rect),b.crop(rect)).getbbox() is None,name+' chart + footer pixels identical')
 require('财务报告 98' in PdfReader(files/'testing/编辑副本.pdf').pages[0].extract_text(),'desktop-edited PDF in pypdf')
+layered=PdfReader(files/'layers-saved.pdf')
+require('OLDFRAG' not in layered.pages[0].extract_text() and 'OLDFRAG' in layered.pages[1].extract_text(),'same word retained on other page')
+require(layered.pages[0].images[0].data==PdfReader(files/'layers.pdf').pages[0].images[0].data,'raster underlay retained')

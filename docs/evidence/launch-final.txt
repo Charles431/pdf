@@ -1,0 +1,11 @@
+Native window found (ms) 786
+Idle working set (MiB) 93.5
+PASS bundled Qt6Core.dll
+PASS bundled Qt6Gui.dll
+PASS bundled Qt6Widgets.dll
+PASS bundled pdfium.dll
+PASS bundled qwindows.dll
+PASS bundled libwinpthread-1.dll
+PASS bundled libstdc++-6.dll
+PASS bundled libgcc_s_seh-1.dll
+PASS native window and normal shutdown
