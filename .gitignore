@@ -1,0 +1,10 @@
+build*/
+.deps/
+.cache/
+*.user
+*.log
+__pycache__/
+*.pdf
+*.zip
+*.exe
+*.dll
