@@ -1,0 +1,70 @@
+#pragma once
+#include "jobs.h"
+#include <QAbstractScrollArea>
+#include <QCache>
+#include <QSet>
+#include <QLockFile>
+#include <functional>
+namespace studio {
+enum class Mode {Continuous,Single,Facing};
+enum class Tool {Read,Edit,Text,Picture,Signature,Watermark,Pick,Note,Highlight,Underline,Strike,Rectangle,Ellipse,Arrow,Ink};
+struct Revision {Source src;Info info;int page=0;quint64 id=0;};
+class View:public QAbstractScrollArea {
+public:
+    explicit View(QWidget* parent=nullptr);
+    QString path,recovery;
+    std::unique_ptr<QLockFile> lock;
+    QByteArray diskHash;
+    QList<Revision> history;
+    int cursor=-1;
+    quint64 saved=0,serial=0;
+    bool busy=false;
+    bool dirty()const{return cursor>=0&&history[cursor].id!=saved;}
+    Revision& rev(){return history[cursor];}
+    int count()const{return cursor<0?0:history[cursor].info.sizes.size();}
+    int page=0,fit=1;
+    double zoom=1;
+    Mode mode=Mode::Continuous;
+    Tool tool=Tool::Read;
+    int selectionPage=-1;
+    Object selected;
+    Mark marked;
+    QString selection;
+    QList<Hit> hits;
+    int activeHit=-1,searchSerial=0;
+    QSet<int> bookmarks;
+    QList<QRectF> layoutPages;
+    std::function<void()> positionChanged;
+    std::function<void(const QString&)> notify;
+    std::function<void(Tool,int,const QPolygonF&)> gesture;
+    std::function<void(double)> zoomed;
+    void showRevision(int pos,int go,bool reset=true);
+    void reflow(bool anchor=true);
+    void navigate(int index,double y=0);
+    void clearSelection();
+    void setTool(Tool t);
+    Frame* visibleFrame(int i)const{return frames.object(i);}
+    void trim();
+protected:
+    void paintEvent(QPaintEvent*)override;
+    void resizeEvent(QResizeEvent*)override;
+    void scrollContentsBy(int,int)override;
+    void wheelEvent(QWheelEvent*)override;
+    void mousePressEvent(QMouseEvent*)override;
+    void mouseReleaseEvent(QMouseEvent*)override;
+    void mouseMoveEvent(QMouseEvent*)override;
+private:
+    QCache<int,Frame> frames{80*1024};
+    QSet<int> pending,failed;
+    int epoch=0;
+    bool arranging=false,dragging=false,panning=false;
+    QPointF last;
+    QPolygonF track;
+    QList<QRectF> highlights;
+    QPointF offset()const;
+    QPointF local(QPointF pos,int i)const;
+    int hitPage(QPointF pos)const;
+    void request(int i);
+    void selectTo(QPointF point);
+};
+}

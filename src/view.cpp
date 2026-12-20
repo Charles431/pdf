@@ -1,0 +1,243 @@
+#include "view.h"
+#include <QPainter>
+#include <QScrollBar>
+#include <QMouseEvent>
+#include <QApplication>
+#include <cmath>
+namespace studio {
+View::View(QWidget* parent):QAbstractScrollArea(parent){
+    setFrameShape(QFrame::NoFrame);
+    setFocusPolicy(Qt::StrongFocus);viewport()->setMouseTracking(true);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    verticalScrollBar()->setSingleStep(54);horizontalScrollBar()->setSingleStep(54);
+}
+void View::trim(){++epoch;frames.clear();pending.clear();failed.clear();}
+void View::showRevision(int pos,int go,bool reset){
+    cursor=pos;page=qBound(0,go,count()-1);
+    trim();clearSelection();hits.clear();++searchSerial;activeHit=-1;
+    auto y=verticalScrollBar()->value();
+    reflow(false);
+    if(reset)navigate(page);else verticalScrollBar()->setValue(y);
+    viewport()->update();
+}
+void View::clearSelection(){
+    selected={};marked={};selection.clear();highlights.clear();selectionPage=-1;dragging=false;panning=false;track.clear();
+    viewport()->update();
+}
+void View::setTool(Tool t){
+    clearSelection();tool=t;
+    viewport()->setCursor(tool==Tool::Read?Qt::IBeamCursor:tool==Tool::Edit||tool==Tool::Pick?Qt::ArrowCursor:Qt::CrossCursor);
+}
+QPointF View::offset()const{return {double(horizontalScrollBar()->value()),double(verticalScrollBar()->value())};}
+QPointF View::local(QPointF pos,int i)const{return (pos+offset()-layoutPages[i].topLeft())/zoom;}
+int View::hitPage(QPointF pos)const{
+    auto pt=pos+offset();
+    for(int i=0;i<layoutPages.size();++i)if(layoutPages[i].contains(pt))return i;
+    return -1;
+}
+void View::reflow(bool anchor){
+    if(!count()||arranging)return;
+    arranging=true;
+    auto old=zoom;
+    auto relative=layoutPages.value(page);
+    auto delta=relative.isEmpty()?0:qMax(0.,offset().y()-relative.top())/old;
+    auto& sizes=rev().info.sizes;
+    double w=viewport()->width(),h=viewport()->height();
+    auto ref=sizes[page];
+    bool pair=mode==Mode::Facing;
+    if(pair){
+        int a=page/2*2;
+        ref.setWidth(sizes[a].width()+sizes.value(a+1,sizes[a]).width());
+        ref.setHeight(qMax(sizes[a].height(),sizes.value(a+1).height()));
+    }
+    if(fit){
+        zoom=(w-48-(pair?16:0))/ref.width();
+        if(fit==2)zoom=qMin(zoom,(h-38)/ref.height());
+        zoom=qBound(.05,zoom,6.);
+    }
+    if(!qFuzzyCompare(old,zoom))trim();
+    layoutPages.fill(QRectF(),count());
+    double y=18,maxWidth=w;
+    int start=mode==Mode::Single?page:0;
+    int end=mode==Mode::Single?page+1:count();
+    for(int i=start;i<end;i+=pair?2:1){
+        auto a=sizes[i]*zoom;
+        auto b=pair&&i+1<end?sizes[i+1]*zoom:QSizeF(0,0);
+        double width=a.width()+(b.width()>0?16+b.width():0);
+        double x=qMax(18.,(w-width)/2);
+        layoutPages[i]=QRectF({x,y},a);
+        if(b.width()>0)layoutPages[i+1]=QRectF({x+a.width()+16,y},b);
+        y+=qMax(a.height(),b.height())+18;
+        maxWidth=qMax(maxWidth,width+36);
+    }
+    horizontalScrollBar()->setRange(0,int(qMin(2.e9,qMax(0.,maxWidth-w))));
+    verticalScrollBar()->setRange(0,int(qMin(2.e9,qMax(0.,y-h))));
+    verticalScrollBar()->setPageStep(int(h*.92));
+    horizontalScrollBar()->setPageStep(int(w*.9));
+    if(anchor)verticalScrollBar()->setValue(int(layoutPages[page].top()-18+delta*zoom));
+    arranging=false;
+    viewport()->update();if(positionChanged)positionChanged();
+}
+void View::navigate(int i,double y){
+    if(i<0||i>=count())return;
+    page=i;
+    if(mode==Mode::Single||fit)reflow(false);
+    arranging=true;
+    verticalScrollBar()->setValue(qRound(layoutPages[i].top()+y*zoom-(y>0?viewport()->height()*.25:18)));
+    arranging=false;
+    viewport()->update();if(positionChanged)positionChanged();
+}
+void View::scrollContentsBy(int,int){
+    viewport()->update();
+    if(arranging||!count()||mode==Mode::Single)return;
+    auto y=offset().y()+viewport()->height()*.34;
+    auto it=std::lower_bound(layoutPages.cbegin(),layoutPages.cend(),y,[](const QRectF& r,double y){return r.top()<y;});
+    int i=qMax(0,int(it-layoutPages.cbegin())-1);if(mode==Mode::Facing)i=i/2*2;
+    if(page!=i){page=i;if(positionChanged)positionChanged();}
+}
+void View::resizeEvent(QResizeEvent* e){QAbstractScrollArea::resizeEvent(e);reflow();}
+void View::request(int i){
+    if(pending.contains(i)||failed.contains(i)||pending.size()>=8)return;
+    auto sz=layoutPages[i].size()*devicePixelRatioF();
+    double factor=std::min({1.,std::sqrt(9500000./(sz.width()*sz.height())),12000./qMax(sz.width(),sz.height())});
+    auto pixels=(sz*factor).toSize().expandedTo({1,1});
+    pending.insert(i);
+    job(this,[s=rev().src,i,pixels](){return frame(cached(s),i,pixels);},
+        [this,i,stamp=epoch](Frame f,QString err){
+            if(epoch!=stamp)return;
+            pending.remove(i);
+            if(!err.isEmpty()){failed.insert(i);if(notify)notify(err);}
+            else{
+                auto cost=(f.pixels.sizeInBytes()+f.glyphs.size()*sizeof(Glyph)+f.items.size()*sizeof(Object))/1024+1;
+                if(!frames.insert(i,new Frame(std::move(f)),cost))failed.insert(i);
+            }
+            viewport()->update();
+        },2);
+}
+void View::paintEvent(QPaintEvent*){
+    QPainter painter(viewport());
+    auto dark=palette().color(QPalette::Window).lightness()<120;
+    painter.fillRect(viewport()->rect(),dark?QColor("#151b23"):QColor("#e2e8ef"));
+    if(!count()){
+        painter.drawText(viewport()->rect(),Qt::AlignCenter,tr2("正在打开文档…","Opening document…"));return;
+    }
+    auto clip=QRectF(viewport()->rect()).translated(offset());
+    painter.translate(-offset());
+    int first=mode==Mode::Single?page:qMax(0,int(std::lower_bound(layoutPages.cbegin(),layoutPages.cend(),clip.top(),[](const QRectF& r,double y){return r.top()<y;})-layoutPages.cbegin())-2);
+    for(int i=first;i<count();++i){
+        const auto& rect=layoutPages[i];
+        if(rect.top()>clip.bottom()||(mode==Mode::Single&&i!=page))break;
+        if(!rect.intersects(clip))continue;
+        painter.fillRect(rect.adjusted(-1,-1,1,2),QColor(10,25,40,40));
+        auto f=frames.object(i);
+        if(!f){
+            painter.fillRect(rect,Qt::white);painter.setPen(QColor("#687587"));
+            painter.drawText(rect,Qt::AlignCenter,failed.contains(i)?tr2("此页无法渲染","Render failed"):QString::number(i+1));
+            request(i);continue;
+        }
+        painter.drawImage(rect,f->pixels);
+        painter.save();painter.setClipRect(rect);painter.translate(rect.topLeft());painter.scale(zoom,zoom);
+        painter.setRenderHint(QPainter::Antialiasing);
+        for(int j=0;j<hits.size();++j)if(hits[j].page==i)
+            for(auto r:hits[j].rects)painter.fillRect(r,j==activeHit?QColor(255,133,16,130):QColor(255,217,0,95));
+        painter.setPen(QPen(QColor(15,153,153,110),1/zoom,Qt::DotLine));
+        if(tool==Tool::Edit)for(auto& o:f->items)if(o.kind==FPDF_PAGEOBJ_TEXT)painter.drawRect(f->display.mapRect(o.box));
+        if(i==selectionPage){
+            for(auto r:highlights)painter.fillRect(r,QColor(61,134,255,85));
+            painter.setPen(QPen(QColor("#008b80"),1.6/zoom));
+            if(selected.index>=0||marked.index>=0){
+                auto r=f->display.mapRect(selected.index>=0?selected.box:marked.box);
+                if(dragging&&tool==Tool::Edit&&!track.empty())r.translate(track.last()-track.first());
+                painter.drawRect(r.adjusted(-2,-2,2,2));
+            }
+            if(dragging && !track.isEmpty() && tool>=Tool::Highlight){
+                auto box=QRectF(track.first(),track.last()).normalized();
+                if(tool==Tool::Ink||tool==Tool::Arrow)painter.drawPolyline(track);
+                else if(tool==Tool::Ellipse)painter.drawEllipse(box);
+                else painter.drawRect(box);
+            }
+        }
+        painter.restore();
+    }
+}
+void View::wheelEvent(QWheelEvent* e){
+    if(e->modifiers()&Qt::ControlModifier){if(zoomed)zoomed(e->angleDelta().y()>0?1.15:1/1.15);e->accept();return;}
+    if(mode==Mode::Single){
+        auto v=verticalScrollBar();
+        if(e->angleDelta().y()<0&&v->value()==v->maximum()&&page+1<count()){navigate(page+1);return;}
+        if(e->angleDelta().y()>0&&!v->value()&&page>0){navigate(page-1);v->setValue(v->maximum());return;}
+    }
+    QAbstractScrollArea::wheelEvent(e);
+}
+void View::selectTo(QPointF point){
+    auto f=frames.object(selectionPage);if(!f||f->glyphs.empty()||track.isEmpty())return;
+    auto closest=[&](QPointF v){
+        double best=1e15;int found=-1;
+        for(int i=0;i<f->glyphs.size();++i){
+            auto& g=f->glyphs[i];if(g.rect.isEmpty()||!g.code)continue;
+            auto dist=QLineF(v,g.rect.center()).length();
+            if(dist<best){best=dist;found=i;}
+        }return found;
+    };
+    int a=closest(track.first()),b=closest(point);
+    if(a<0||b<0)return;
+    if(a>b)std::swap(a,b);
+    highlights.clear();selection.clear();
+    for(int j=a;j<=b;++j){
+        auto& g=f->glyphs[j];if(!g.code)continue;
+        if(!g.rect.isEmpty())highlights.append(g.rect);
+        selection+=QString::fromUcs4(&g.code,1);
+    }
+    viewport()->update();
+}
+void View::mousePressEvent(QMouseEvent* e){
+    if(busy||!count())return;
+    auto pos=e->position();int i=hitPage(pos);
+    if(e->button()==Qt::MiddleButton){panning=true;last=pos;viewport()->setCursor(Qt::ClosedHandCursor);return;}
+    if(e->button()!=Qt::LeftButton||i<0)return;
+    auto f=frames.object(i);if(!f)return;
+    setFocus();clearSelection();selectionPage=page=i;
+    if(positionChanged)positionChanged();
+    auto pt=local(pos,i);
+    track.append(pt);dragging=true;
+    auto near=[pt,f](QRectF box){return f->display.mapRect(box).adjusted(-3,-3,3,3).contains(pt);};
+    if(tool==Tool::Edit){
+        for(auto it=f->items.crbegin();it!=f->items.crend();++it)if(near(it->box)){
+            if(selected.index<0||it->kind==FPDF_PAGEOBJ_TEXT)selected=*it;
+            if(it->kind==FPDF_PAGEOBJ_TEXT)break;
+        }
+    }else if(tool==Tool::Pick){
+        for(auto it=f->marks.crbegin();it!=f->marks.crend();++it)if(near(it->box)){marked=*it;break;}
+    }
+    viewport()->update();
+}
+void View::mouseMoveEvent(QMouseEvent* e){
+    if(panning){
+        auto d=e->position()-last;last=e->position();
+        horizontalScrollBar()->setValue(horizontalScrollBar()->value()-int(d.x()));
+        verticalScrollBar()->setValue(verticalScrollBar()->value()-int(d.y()));return;
+    }
+    if(!dragging||selectionPage<0)return;
+    auto point=local(e->position(),selectionPage);
+    if(tool==Tool::Read){selectTo(point);return;}
+    if(tool!=Tool::Ink&&track.size()>1)track.removeLast();
+    if(track.size()<40000)track.append(point);
+    viewport()->update();
+}
+void View::mouseReleaseEvent(QMouseEvent* e){
+    if(panning){panning=false;viewport()->unsetCursor();return;}
+    if(!dragging||selectionPage<0||track.isEmpty())return;
+    dragging=false;
+    auto f=frames.object(selectionPage);if(!f)return;
+    auto pt=local(e->position(),selectionPage);
+    if(tool==Tool::Read){
+        if(QLineF(pt,track.first()).length()*zoom>2)selectTo(pt);
+    }else{
+        if(tool!=Tool::Ink&&track.size()>1)track.removeLast();
+        track.append(pt);
+        auto points=f->display.inverted().map(track);
+        if(gesture)gesture(tool,selectionPage,points);
+    }
+    viewport()->update();
+}
+}
