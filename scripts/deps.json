@@ -1,0 +1,18 @@
+{
+  "qtbase.7z": [
+    "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6103/qt6_6103/qt.qt6.6103.win64_mingw/6.10.3-0-202603310407qtbase-Windows-Windows_11_24H2-Mingw-Windows-Windows_11_24H2-X86_64.7z",
+    "5C551318297ED374AC2C40A3E9A8061FFB0414F01346F15304E0CA5C0B8DE08C"
+  ],
+  "mingw.7z": [
+    "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/tools_mingw1310/qt.tools.win64_mingw1310/13.1.0-202407240918mingw1310.7z",
+    "A7B502294A903B64FCCD4A41BA39F48D3F6C9A5ECE167F0CFAEAC920D15B344F"
+  ],
+  "pdfium.tgz": [
+    "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-win-x64.tgz",
+    "6B24B1D1247E2471EF90042546EC8500BFFC3D6948B03C367BC148E87DD45489"
+  ],
+  "qtbase-src.tar.xz": [
+    "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtbase-everywhere-src-6.10.3.tar.xz",
+    "383DC907816338F0CBA72088A524C07458DFC69CE684CA9132FCC4FE91C24B0B"
+  ]
+}

@@ -1,5 +1,6 @@
 #include "document.h"
 #include <cmath>
+#include <QSet>
 namespace studio {
 Pdf::Pdf(Source s):src(std::move(s)),doc(FPDF_LoadMemDocument64(src.bytes.constData(),src.bytes.size(),src.password.constData())){
     if(!doc && FPDF_GetLastError()==FPDF_ERR_PASSWORD) throw QString("!password");
@@ -80,6 +81,11 @@ QTransform toDisplay(FPDF_PAGE p){
 QList<Object> objects(FPDF_PAGE p){
     Text t(FPDFText_LoadPage(p));
     QList<Object> result;
+    QSet<FPDF_PAGEOBJECT> unmapped;
+    int chars=FPDFText_CountChars(t.get());
+    if(chars>250000||FPDFPage_CountObjects(p)>50000)return result;
+    for(int i=0;i<chars;++i)if(FPDFText_HasUnicodeMapError(t.get(),i)>0)
+        unmapped.insert(FPDFText_GetTextObject(t.get(),i));
     for(int i=0;i<FPDFPage_CountObjects(p);++i){
         auto o=FPDFPage_GetObject(p,i);
         int type=FPDFPageObj_GetType(o);
@@ -102,7 +108,7 @@ QList<Object> objects(FPDF_PAGE p){
             FPDFPageObj_GetFillColor(o,&r,&g,&b,&a);
             item.color=QColor(r,g,b,a);
             FPDFTextObj_GetFontSize(o,&item.size);
-            if(item.text.trimmed().isEmpty()||item.text.contains(QChar::ReplacementCharacter)||
+            if(unmapped.contains(o)||item.text.trimmed().isEmpty()||item.text.contains(QChar::ReplacementCharacter)||
                item.text.contains(QChar(0))||item.text.contains('\n')||item.text.contains('\r')||
                FPDFTextObj_GetTextRenderMode(o)!=FPDF_TEXTRENDERMODE_FILL ||
                std::abs(m.a*m.c+m.b*m.d)>.001*std::hypot(m.a,m.b)*std::hypot(m.c,m.d)||

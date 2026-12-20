@@ -2,6 +2,7 @@
 #include "features.h"
 #include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QFile>
 #include <QDir>
@@ -42,15 +43,40 @@ int main(int argc,char**argv){
             require(!pageText(erased.page(0).get()).contains("季度报告"),"deleted");
         }
         Source src{read("source.pdf")};
+        Source layered{read("layers.pdf")};
+        auto layerEdit=replace(findText(layered,"OLDFRAG"),"替换片段 42");
+        layerEdit.size=19;layerEdit.color=QColor(4,119,112);layerEdit.pos+=QPointF(5,-4);
+        auto layeredResult=change(layered,layerEdit);write("layers-saved.pdf",layeredResult);
+        Pdf layerPdf({layeredResult});
+        auto resultText=pageText(layerPdf.page(0).get());
+        auto replaceObj=findText(layerPdf.src,"替换片段");
+        require(resultText.contains("Prefix")&&resultText.contains("Tail")&&!resultText.contains("OLDFRAG")&&
+            pageText(layerPdf.page(1).get()).contains("OLDFRAG"),"fragment target only, raster underlay, CropBox");
+        require(qAbs(replaceObj.size-19)<.01&&qAbs(replaceObj.m.e-145)<.01&&qAbs(replaceObj.color.green()-119)<=1,"style and position round trip");
         auto rejects=[](auto f){try{f();return false;}catch(const QString&){return true;}};
         require(rejects([]{Pdf d({"%PDF-1.7\ninvalid"});}),"corrupt PDF rejected");
         require(rejects([]{Pdf d({read("locked.pdf"),"bad"});}),"wrong password rejected");
         Pdf lock({read("locked.pdf"),"studio"});
         require(lock.encrypted&&lock.count==3&&rejects([&]{lock.editable();}),"password open and edit lock");
+        Pdf signedDoc({read("signed-field.pdf")});
+        require(signedDoc.signedFile&&rejects([&]{signedDoc.editable();}),"simulated signature field edit lock");
         require(!findText(src,"Skewed",1).reason.isEmpty(),"skew locked");
         auto insertion=Change{Op::Insert,0,-1,"额外文字 36","Deng",16,QColor(20,30,40,120),{300,625}};
         Source added{change(src,insertion)};
         auto obj=findText(added,"额外文字");
+        for(QString family:{"Dengb","msyh","simsun","simhei","simkai","simfang","times","arial","cour"}){
+            auto e=insertion;e.font=family;
+            if(family=="times"||family=="arial"||family=="cour")e.text="Latin 99";
+            bool ttc=family=="msyh"||family=="simsun";
+            if(!QFileInfo::exists(qEnvironmentVariable("WINDIR")+"/Fonts/"+family+(ttc?".ttc":".ttf"))){qInfo()<<"SKIP missing font"<<family;continue;}
+            auto test=change(src,e);require(findText({test},e.text).index>=0,"font "+family);
+        }
+        auto fresh=change({blank()},insertion);
+        require(findText({fresh},"额外文字").index>=0,"edit a new document");
+        auto onSide=insertion;onSide.pos={510,180};
+        Source insertedSide{change({read("rotated.pdf")},onSide)};
+        auto rotatedObject=findText(insertedSide,"额外文字");
+        require(qAbs(rotatedObject.m.b-1)<.01,"new text upright on rotated page");
         auto bad=replace(obj,"中文");bad.font="arial";
         require(rejects([&]{change(added,bad);}),"missing glyph rolls back");
         auto moved=Change{Op::Transform,0,obj.index};moved.pos={8,10};moved.scale=1.1;
@@ -109,6 +135,19 @@ int main(int argc,char**argv){
         require(readLocal(path)==added.bytes&&QDir(folder).entryList({"*.bak"}).size()==1,"safe overwrite with backup");
         checkpoint(dir.filePath("recovery.pdf"),shifted.bytes);
         require(findText({readLocal(dir.filePath("recovery.pdf"))},"额外文字").index>=0,"checkpoint reopen");
+        for(auto file:{"long.pdf","large.pdf"}){
+            QElapsedTimer time;time.start();
+            Pdf sample({read(file)});
+            auto meta=inspect(sample);
+            auto ms1=time.elapsed();
+            auto first=sample.render(0,{810,1080});
+            auto ms2=time.elapsed();
+            auto lastPage=sample.render(sample.count-1,{810,1080});
+            auto ms3=time.elapsed();
+            require(first!=lastPage&&meta.sizes.size()==sample.count,"render first and last");
+            if(sample.count==1000)require(search(sample,0,sample.count,"final-needle").value(0).page==999,"full search page 1000");
+            qInfo()<<"BENCH"<<file<<sample.src.bytes.size()<<sample.count<<"open,first,last,search (ms)"<<ms1<<ms2-ms1<<ms3-ms2<<time.elapsed()-ms3;
+        }
         return 0;
     }catch(const QString& s){qCritical().noquote()<<"FAIL"<<s;return 1;}
 }

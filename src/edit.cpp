@@ -84,6 +84,39 @@ QByteArray subset(QString name, const QString& text){
     check(!error&&data&&written>0&&written<=capacity,"无法生成字体子集，请更换字体。","Font subsetting failed.");
     return identifySubset(QByteArray(reinterpret_cast<char*>(data),written));
 }
+// A glyph ID is not a character code. Some common fonts map space to glyph
+// 3, which some extraction paths discard. Assign explicit CIDs instead.
+Font loadMapped(FPDF_DOCUMENT doc,const QByteArray& ttf,const QString& text,QList<uint32_t>& codes){
+    QRawFont face(ttf,20);
+    auto glyphs=face.glyphIndexesForString(text);
+    check(face.isValid()&&glyphs.size()==text.size(),"子集无法逐字映射。","Cannot map subset glyphs.");
+    QByteArray map(2*256,0);
+    QMap<ushort,quint16> unicode;
+    QStringList pairs;
+    auto hex=[](quint16 v){return QString("<%1>").arg(v,4,16,QChar('0')).toUpper();};
+    for(int i=0;i<text.size();++i){
+        ushort c=text[i].unicode();
+        check(glyphs[i]&&glyphs[i]<=65535,"嵌入后有字形缺失。","Subset is missing a glyph.");
+        if(!unicode.contains(c)){
+            quint16 id=c==32?32:quint16(map.size()/2);
+            if(id!=32)map.append(2,'\0');
+            qToBigEndian<quint16>(glyphs[i],map.data()+2*id);
+            unicode[c]=id;
+            pairs<<hex(id)+" "+hex(c)+"\n";
+        }
+        codes.append(unicode[c]);
+    }
+    QByteArray cmap="/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        "/CMapName /Studio-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
+    for(int i=0;i<pairs.size();i+=100){
+        auto batch=pairs.mid(i,100);
+        cmap+=QByteArray::number(batch.size())+" beginbfchar\n"+batch.join("").toLatin1()+"endbfchar\n";
+    }
+    cmap+="endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+    return Font(FPDFText_LoadCidType2Font(doc,reinterpret_cast<const uint8_t*>(ttf.constData()),ttf.size(),
+        cmap.constData(),reinterpret_cast<const uint8_t*>(map.constData()),map.size()));
+}
 QString matchedFont(QString base,const QString& text){
     auto name=base.toLower();
     bool latin=text.toLatin1()==text && !text.contains('?');
@@ -95,14 +128,18 @@ QString matchedFont(QString base,const QString& text){
 }
 void place(FPDF_PAGE p,Obj& obj,int index,const FS_MATRIX& m) {
     check(obj&&FPDFPageObj_SetMatrix(obj.get(),&m),"无法设置对象位置。","Cannot position object.");
-    check(FPDFPage_InsertObjectAtIndex(p,obj.get(),index),"无法插入对象。","Cannot insert object.");
-    obj.release();
+    // PDFium adopts the pointer on entry, including the failure path.
+    check(FPDFPage_InsertObjectAtIndex(p,obj.release(),index),"无法插入对象。","Cannot insert object.");
 }
 QString compact(QString s){return s.simplified().remove(' ');}
 }
 QByteArray change(const Source& input,const Change& e){
     Pdf pdf(input);pdf.editable();
     auto p=pdf.page(e.page);
+    Text measure(FPDFText_LoadPage(p.get()));
+    check(measure&&FPDFText_CountChars(measure.get())<=250000&&FPDFPage_CountObjects(p.get())<=50000,
+        "本页对象过多或无法解析文字，已禁止内容编辑。","Content editing unavailable on very complex or unreadable pages.");
+    measure.reset();
     auto list=objects(p.get());
     bool adding=e.op==Op::Insert||e.op==Op::Image;
     int n=FPDFPage_CountObjects(p.get()),idx=adding?n:e.index;
@@ -114,6 +151,12 @@ QByteArray change(const Source& input,const Change& e){
     }
     auto original=adding?nullptr:FPDFPage_GetObject(p.get(),idx);
     auto transform=toDisplay(p.get());
+    auto upright=[&](double width,double height){
+        const auto back=transform.inverted();
+        const auto x=back.map(QPointF(width,0))-back.map(QPointF());
+        const auto y=back.map(QPointF(0,-height))-back.map(QPointF());
+        return FS_MATRIX{float(x.x()),float(x.y()),float(y.x()),float(y.y()),float(e.pos.x()),float(e.pos.y())};
+    };
     QSizeF pts(FPDF_GetPageWidthF(p.get()),FPDF_GetPageHeightF(p.get()));
     auto pixels=pts.scaled({1200,1200},Qt::KeepAspectRatio).toSize().expandedTo({1,1});
     auto before=pdf.render(e.page,pixels);
@@ -136,30 +179,32 @@ QByteArray change(const Source& input,const Change& e){
         Handle<FPDF_BITMAP,FPDFBitmap_Destroy> bitmap(FPDFBitmap_CreateEx(img.width(),img.height(),FPDFBitmap_BGRA,img.bits(),img.bytesPerLine()));
         Obj obj(FPDFPageObj_NewImageObj(pdf.doc.get()));
         check(bitmap && obj && FPDFImageObj_SetBitmap(nullptr,0,obj.get(),bitmap.get()),"嵌入图片失败。","Image embedding failed.");
-        m={float(e.width),0,0,float(e.width*img.height()/img.width()),float(e.pos.x()),float(e.pos.y())};
+        m=upright(e.width,e.width*img.height()/img.width());
         place(p.get(),obj,idx,m);
         expected.append(Object{idx,FPDF_PAGEOBJ_IMAGE});
     }else{
         check((adding||old.kind==FPDF_PAGEOBJ_TEXT)&&!e.text.trimmed().isEmpty()&&e.text.size()<=4096&&e.size>=.5&&e.size<=500,
               "请输入 1 至 4096 个单行字符，字号 0.5 至 500。","Use 1–4096 characters on one line and size 0.5–500.");
-        if(adding) m={1,0,0,1,0,0};
+        if(adding) m=upright(1,1);
         m.e=e.pos.x();m.f=e.pos.y();
         // Reuse unsubsetted standard font only for simple ASCII, otherwise embed
-        // a real TrueType subset with PDFium's CID widths and ToUnicode mapping.
+        // a real TrueType subset with explicit CID and Unicode mappings.
         bool standard=e.font.isEmpty()&&!adding&&
             (old.font.startsWith("Helvetica")||old.font.startsWith("Times-")||old.font.startsWith("Courier"))&&
             std::all_of(e.text.begin(),e.text.end(),[](QChar c){return c.unicode()>=32&&c.unicode()<127;});
         Font embedded;
+        QList<uint32_t> codes;
         FPDF_PAGEOBJECT target=original;
         Obj created;
         if(!standard){
             auto data=subset(e.font.isEmpty()?matchedFont(old.font,e.text):e.font,e.text);
-            embedded.reset(FPDFText_LoadFont(pdf.doc.get(),reinterpret_cast<const uint8_t*>(data.constData()),data.size(),FPDF_FONT_TRUETYPE,1));
+            embedded=loadMapped(pdf.doc.get(),data,e.text,codes);
             check(bool(embedded),"字体嵌入失败。","Could not embed font.");
             created.reset(FPDFPageObj_CreateTextObj(pdf.doc.get(),embedded.get(),e.size));
             target=created.get();
         }
-        check(target&&FPDFTextObj_SetFontSize(target,e.size)&&FPDFText_SetText(target,wide(e.text))&&
+        check(target&&FPDFTextObj_SetFontSize(target,e.size)&&
+              (standard?FPDFText_SetText(target,wide(e.text)):FPDFText_SetCharcodes(target,codes.constData(),codes.size()))&&
               FPDFPageObj_SetFillColor(target,e.color.red(),e.color.green(),e.color.blue(),e.color.alpha()),
               "无法写入文字，请更换字体。","Cannot write text. Try another font.");
         if(created){
@@ -185,7 +230,7 @@ QByteArray change(const Source& input,const Change& e){
         check(a.kind==b.kind && a.text==b.text,"重开后文字提取不符，修改已取消。请尝试另一字体。","Text did not round-trip. Try a different font.");
         if(a.index==idx&&e.op!=Op::Remove){
             auto box=transform.mapRect(a.box);
-            check(QRectF(QPointF(),pts).intersects(box),"对象超出页面，修改已取消。","Object outside page.");
+            check(QRectF(QPointF(),pts).adjusted(-2,-2,2,2).contains(box),"对象超出页面，请调整位置或字号。","Object extends off the page. Adjust its position or size.");
             changed=changed.united(box);
         }
     }

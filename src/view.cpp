@@ -11,7 +11,11 @@ View::View(QWidget* parent):QAbstractScrollArea(parent){
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     verticalScrollBar()->setSingleStep(54);horizontalScrollBar()->setSingleStep(54);
 }
-void View::trim(){++epoch;frames.clear();pending.clear();failed.clear();}
+void View::trim(){
+    cancelled->store(true);
+    cancelled=std::make_shared<std::atomic_bool>(false);
+    ++epoch;frames.clear();pending.clear();failed.clear();
+}
 void View::showRevision(int pos,int go,bool reset){
     cursor=pos;page=qBound(0,go,count()-1);
     trim();clearSelection();hits.clear();++searchSerial;activeHit=-1;
@@ -102,7 +106,10 @@ void View::request(int i){
     double factor=std::min({1.,std::sqrt(9500000./(sz.width()*sz.height())),12000./qMax(sz.width(),sz.height())});
     auto pixels=(sz*factor).toSize().expandedTo({1,1});
     pending.insert(i);
-    job(this,[s=rev().src,i,pixels](){return frame(cached(s),i,pixels);},
+    job(this,[s=rev().src,i,pixels,cancel=cancelled](){
+            if(cancel->load())return Frame{};
+            return frame(cached(s),i,pixels);
+        },
         [this,i,stamp=epoch](Frame f,QString err){
             if(epoch!=stamp)return;
             pending.remove(i);
@@ -200,14 +207,14 @@ void View::mousePressEvent(QMouseEvent* e){
     if(positionChanged)positionChanged();
     auto pt=local(pos,i);
     track.append(pt);dragging=true;
-    auto near=[pt,f](QRectF box){return f->display.mapRect(box).adjusted(-3,-3,3,3).contains(pt);};
+    auto containsPoint=[pt,f](QRectF box){return f->display.mapRect(box).adjusted(-3,-3,3,3).contains(pt);};
     if(tool==Tool::Edit){
-        for(auto it=f->items.crbegin();it!=f->items.crend();++it)if(near(it->box)){
+        for(auto it=f->items.crbegin();it!=f->items.crend();++it)if(containsPoint(it->box)){
             if(selected.index<0||it->kind==FPDF_PAGEOBJ_TEXT)selected=*it;
             if(it->kind==FPDF_PAGEOBJ_TEXT)break;
         }
     }else if(tool==Tool::Pick){
-        for(auto it=f->marks.crbegin();it!=f->marks.crend();++it)if(near(it->box)){marked=*it;break;}
+        for(auto it=f->marks.crbegin();it!=f->marks.crend();++it)if(containsPoint(it->box)){marked=*it;break;}
     }
     viewport()->update();
 }
@@ -241,3 +248,4 @@ void View::mouseReleaseEvent(QMouseEvent* e){
     viewport()->update();
 }
 }
+

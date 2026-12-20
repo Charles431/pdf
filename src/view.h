@@ -12,6 +12,7 @@ struct Revision {Source src;Info info;int page=0;quint64 id=0;};
 class View:public QAbstractScrollArea {
 public:
     explicit View(QWidget* parent=nullptr);
+    ~View() override {cancelled->store(true);}
     QString path,recovery;
     std::unique_ptr<QLockFile> lock;
     QByteArray diskHash;
@@ -57,6 +58,7 @@ private:
     QCache<int,Frame> frames{80*1024};
     QSet<int> pending,failed;
     int epoch=0;
+    std::shared_ptr<std::atomic_bool> cancelled=std::make_shared<std::atomic_bool>(false);
     bool arranging=false,dragging=false,panning=false;
     QPointF last;
     QPolygonF track;

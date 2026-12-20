@@ -4,6 +4,7 @@
 #include <QThreadPool>
 #include <QPointer>
 #include <optional>
+#include <atomic>
 namespace studio {
 // One lane for all PDFium calls including document destruction. Only value
 // types cross into GUI callbacks. Old callbacks never own the target widget.
