@@ -103,7 +103,7 @@ void Studio::setupUi() {
     f->addStretch();
     button(f, tr2("关于与许可", "About"), [this] {
         QMessageBox::about(
-            this, "PDF Studio 0.1.0",
+            this, "PDF Studio 0.1.1",
             tr2("本地 PDF 阅读与编辑 · MIT\nQt 6.10.3（LGPL v3） · PDFium 8206\n第三方许可与源码说明见随附 "
                 "licenses 目录。\n图像签名不提供证书认证。",
                 "Offline PDF reader and editor · MIT\nQt 6.10.3 (LGPL v3) · PDFium 8206\nSee licenses for "

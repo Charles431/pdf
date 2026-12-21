@@ -266,6 +266,9 @@ void Studio::inspectSelection(View* v, bool isMark, bool isNew) {
                                                            : tr2("按比例缩放", "Proportional scaling"))
                      : isNew ? tr2("单行文本 · 当前页", "Single line · current page")
                              : tr2("原字体  ", "Original font  ") + v->selected.font);
+    if (text && !isNew && v->selected.stroke)
+        details->setText(details->text() + tr2("\n保留原描边 · %1 pt", "\nOriginal stroke · %1 pt")
+                                               .arg(v->selected.stroke->width, 0, 'f', 3));
     form->setRowVisible(content, !image);
     form->setRowVisible(fonts, text);
     form->setRowVisible(sizeField, text);

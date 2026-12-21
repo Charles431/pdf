@@ -6,6 +6,7 @@
 #include <QString>
 #include <QTransform>
 #include <memory>
+#include <optional>
 #include <fpdfview.h>
 #include <fpdf_doc.h>
 #include <fpdf_edit.h>
@@ -63,6 +64,13 @@ QString objectText(FPDF_PAGEOBJECT o, FPDF_TEXTPAGE t);
 QString pageText(FPDF_PAGE p);
 QRectF bounds(FPDF_PAGEOBJECT o);
 QTransform toDisplay(FPDF_PAGE p);
+// Word often simulates bold text with a second, solid stroke (PDF 2 Tr).
+struct TextStroke {
+    QColor color;
+    float width = 0;
+    int join = 0;
+    int cap = 0;
+};
 struct Object {
     int index = -1, kind = 0;
     QString text, font, reason;
@@ -70,6 +78,7 @@ struct Object {
     float size = 0;
     FS_MATRIX m{};
     QRectF box;
+    std::optional<TextStroke> stroke;
 };
 QList<Object> objects(FPDF_PAGE p);
 enum class Op { Replace, Insert, Remove, Transform, Image };

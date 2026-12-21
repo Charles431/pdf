@@ -1,0 +1,252 @@
+-- Could NOT find WrapVulkanHeaders (missing: Vulkan_INCLUDE_DIR)
+-- Configuring done (0.4s)
+-- Generating done (0.2s)
+-- Build files have been written to: <workspace>/work/repro
+[1/10] Building CXX object CMakeFiles/studio.dir/src/document.cpp.obj
+[2/10] Building CXX object CMakeFiles/engine_test.dir/tests/engine_test.cpp.obj
+[3/10] Building CXX object CMakeFiles/studio.dir/src/edit.cpp.obj
+[4/10] Linking CXX static library libstudio.a
+[5/10] Linking CXX executable engine_test.exe
+[6/10] Building CXX object CMakeFiles/desktop.dir/src/properties.cpp.obj
+[7/10] Linking CXX static library libdesktop.a
+[8/10] Linking CXX executable PDFStudio.exe
+[9/10] Building CXX object CMakeFiles/ui_test.dir/tests/ui_test.cpp.obj
+[10/10] Linking CXX executable ui_test.exe
+Test project <workspace>/work/repro
+    Start 1: desktop
+1/3 Test #1: desktop ..........................   Passed    3.20 sec
+    Start 2: outlined_title
+2/3 Test #2: outlined_title ...................   Passed    1.67 sec
+    Start 3: engine
+3/3 Test #3: engine ...........................   Passed    1.42 sec
+
+100% tests passed out of 3
+
+Total Test time (real) =   6.30 sec
+source 123109 FIELD NOTES / 08
+
+季度报告 2027
+
+最新结果：增长 25%
+
+Independent vector chart / 001
+PASS source reopen mixed text
+PASS source input unchanged
+PASS deleted
+rotated 123109 Independent vector chart / 001
+
+最新结果：增长 25%
+
+季度报告 2027
+
+FIELD NOTES / 08
+PASS rotated reopen mixed text
+PASS rotated input unchanged
+PASS deleted
+PASS fragment target only, raster underlay, CropBox
+PASS style and position round trip
+PASS corrupt PDF rejected
+PASS wrong password rejected
+PASS overlapping original is rejected
+PASS password open and edit lock
+PASS simulated signature field edit lock
+PASS skew locked
+PASS solid stroke parsed
+PASS dashed and invisible text remain protected
+PASS edited title glyph positions preserved
+PASS neighbor glyph positions preserved
+PASS matching fill and outline recolored together
+PASS independent outline color preserved
+PASS outlined drag
+PASS outlined removal
+PASS font Dengb
+PASS font msyh
+PASS font simsun
+PASS font simhei
+PASS font simkai
+PASS font simfang
+PASS font times
+PASS font arial
+PASS font cour
+PASS edit a new document
+PASS new text upright on rotated page
+PASS missing glyph rolls back
+PASS text add + move + scale
+PASS transparent image insert
+PASS image drag and scale
+PASS image removed
+Annotation 9 visible true
+PASS render annotation 0
+Annotation 10 visible true
+PASS render annotation 1
+Annotation 12 visible true
+PASS render annotation 2
+Annotation 1 visible true
+PASS render annotation 3
+Annotation 5 visible true
+PASS render annotation 4
+Annotation 6 visible true
+PASS render annotation 5
+Annotation 15 visible true
+PASS render annotation 6
+Annotation 15 visible true
+PASS render annotation 7
+PASS note update
+PASS note removal
+PASS rotate page
+PASS merge
+PASS extract order
+PASS reorder
+PASS insert/delete page
+PASS new document
+PASS outline, glyph selection, search
+PASS long directory
+PASS safe save long path
+PASS external edit protection
+PASS invalid output preserves input
+PASS safe overwrite with backup
+PASS checkpoint reopen
+PASS render first and last
+PASS full search page 1000
+BENCH long.pdf 475052 1000 open,first,last,search (ms) 10 1 0 17
+PASS render first and last
+BENCH large.pdf 39342485 10 open,first,last,search (ms) 12 14 13 0
+PASS engine_test  exit 0
+Wall 1.054 s, peak sampled working set 76.1 MiB
+PASS render page 1
+PASS outline and document loaded
+PASS render page 1
+PASS zoom regenerates page pixels
+PASS render page 1
+PASS click existing text
+PASS render page 1
+PASS finish edit
+PASS render page 1
+PASS dirty and checkpoint present
+QThreadStorage: entry 1 destroyed before end of thread 0x27b888a22f0
+QThreadStorage: entry 0 destroyed before end of thread 0x27b888a22f0
+PASS ui_test --crash exit 27
+Wall 1.142 s, peak sampled working set 49.6 MiB
+dialog 发现 2026-12-20 23:14:16 的未保存副本，是否恢复？
+选择取消将保留副本。
+PASS render page 1
+PASS recover after abrupt exit
+PASS ui_test --recover exit 0
+Wall 0.429 s, peak sampled working set 46.4 MiB
+PASS render page 1
+PASS outline and document loaded
+PASS render page 1
+PASS zoom regenerates page pixels
+PASS render page 1
+PASS click existing text
+PASS render page 1
+PASS finish edit
+PASS render page 1
+PASS dirty and checkpoint present
+PASS render page 1
+PASS undo Ctrl+Z
+PASS render page 1
+PASS redo Ctrl+Y
+dialog Keep a .bak copy in the same folder and replace the original?
+PASS Ctrl+S file changed
+PASS render page 1
+PASS foreground restored after simulated modal save
+PASS search new text
+PASS search old text zero
+PASS drag across glyphs
+clipboard "财务报告"
+PASS mouse selection and Ctrl+C
+PASS local bookmark
+PASS render page 2
+PASS render page 3
+PASS render page 1
+PASS two tabs, 1000 pages
+PASS render page 1000
+PASS intermediate page not cached
+PASS render page 3
+PASS reopen
+PASS reading progress and bookmarks
+PASS no unexpected dialog
+PASS ui_test --english exit 0
+Wall 3.112 s, peak sampled working set 76.8 MiB
+PASS render page 1
+PASS outline and document loaded
+PASS render page 1
+PASS zoom regenerates page pixels
+PASS render page 1
+PASS click existing text
+PASS render page 1
+PASS finish edit
+PASS render page 1
+PASS dirty and checkpoint present
+PASS render page 1
+PASS undo Ctrl+Z
+PASS render page 1
+PASS redo Ctrl+Y
+dialog 将在原目录保留 .bak 备份，然后替换原文件。继续吗？
+PASS Ctrl+S file changed
+PASS render page 1
+PASS foreground restored after simulated modal save
+PASS search new text
+PASS search old text zero
+PASS drag across glyphs
+clipboard "财务报告"
+PASS mouse selection and Ctrl+C
+PASS local bookmark
+PASS render page 2
+PASS render page 3
+PASS render page 1
+PASS two tabs, 1000 pages
+PASS render page 1000
+PASS intermediate page not cached
+PASS render page 3
+PASS reopen
+PASS reading progress and bookmarks
+PASS no unexpected dialog
+PASS ui_test  exit 0
+Wall 3.004 s, peak sampled working set 57.1 MiB
+PASS source pypdf text
+PASS source page rotation
+PASS source no inserted rectangle
+PASS source independent ToUnicode maps
+Syntax Error: No display font for 'Symbol'
+Syntax Error: No display font for 'ArialUnicode'
+Syntax Error: No display font for 'Symbol'
+Syntax Error: No display font for 'ArialUnicode'
+PASS source Poppler text
+PASS source chart + footer pixels identical
+PASS rotated pypdf text
+PASS rotated page rotation
+PASS rotated no inserted rectangle
+PASS rotated independent ToUnicode maps
+Syntax Error: No display font for 'Symbol'
+Syntax Error: No display font for 'ArialUnicode'
+Syntax Error: No display font for 'Symbol'
+Syntax Error: No display font for 'ArialUnicode'
+PASS rotated Poppler text
+PASS rotated chart + footer pixels identical
+PASS desktop-edited PDF in pypdf
+PASS outlined title pypdf text
+PASS outlined title no inserted rectangle
+PASS outlined title Poppler text
+Syntax Error: No display font for 'Symbol'
+Syntax Error: No display font for 'ArialUnicode'
+Syntax Error: No display font for 'Symbol'
+Syntax Error: No display font for 'ArialUnicode'
+PASS outlined title Poppler differences confined to edited text
+PASS same word retained on other page
+PASS raster underlay retained
+Packaged <workspace>\work\issue1\bundle\PDFStudio-0.1.1-win-x64.zip
+
+Final wide-layout regression
+Test project <workspace>/work/repro
+    Start 1: desktop
+1/3 Test #1: desktop ..........................   Passed    3.33 sec
+    Start 2: outlined_title
+2/3 Test #2: outlined_title ...................   Passed    1.81 sec
+    Start 3: engine
+3/3 Test #3: engine ...........................   Passed    1.18 sec
+
+100% tests passed out of 3
+
+Total Test time (real) =   6.33 sec

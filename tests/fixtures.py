@@ -76,3 +76,20 @@ duplicate.setFont('Helvetica',20)
 for y in (620,621):
     duplicate.drawString(30,y,'DoubleText')
 duplicate.save()
+
+# Solid faux bold with explicit tracking in an independent neighbouring run.
+c=Canvas(str(out/'stroke.pdf'),pagesize=(612,792),invariant=1)
+def outlined(x,y,words,spacing,style,edge='#17365d',font='CJK'):
+    c.saveState()
+    c.setFillColor(HexColor('#17365d'));c.setStrokeColor(HexColor(edge))
+    c.setLineWidth(.71314)
+    if style=='dash':c.setDash([1.5,1])
+    t=c.beginText(x,y);t.setFont(font,24.96);t.setCharSpace(spacing)
+    t.setTextRenderMode(3 if style=='hidden' else 2);t.textOut(words)
+    c.drawText(t);c.restoreState()
+outlined(48,653.5,'资料库',.12,'solid')
+outlined(215,653.5,'年度分析报告',.15,'solid')
+outlined(48,550,'Outline',0,'solid','#e87f35','Helvetica')
+outlined(48,480,'Dashed',0,'dash',font='Helvetica')
+outlined(48,420,'Hidden',0,'hidden',font='Helvetica')
+c.save()

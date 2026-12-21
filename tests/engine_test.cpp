@@ -35,6 +35,31 @@ Object findText(const Source& src, QString part, int page = 0) {
 Change replace(const Object& o, QString s) {
     return {Op::Replace, 0, o.index, s, {}, o.size, o.color, {o.m.e, o.m.f}};
 }
+QList<QPointF> glyphOrigins(const Source& src, const Object& object) {
+    Pdf pdf(src);
+    auto page = pdf.page(0);
+    auto target = FPDFPage_GetObject(page.get(), object.index);
+    Text text(FPDFText_LoadPage(page.get()));
+    QList<QPointF> positions;
+    for (int i = 0; i < FPDFText_CountChars(text.get()); ++i) {
+        if (FPDFText_GetTextObject(text.get(), i) != target || FPDFText_IsGenerated(text.get(), i))
+            continue;
+        double x, y;
+        if (!FPDFText_GetCharOrigin(text.get(), i, &x, &y))
+            throw QString("missing glyph origin");
+        positions.append({x, y});
+    }
+    return positions;
+}
+bool samePositions(const Source& a, const Object& before, const Source& b, const Object& after) {
+    const auto from = glyphOrigins(a, before), to = glyphOrigins(b, after);
+    if (from.size() != before.text.trimmed().size() || from.size() != to.size() || from.size() < 2)
+        return false;
+    for (qsizetype i = 0; i < from.size(); ++i)
+        if ((from[i] - to[i]).manhattanLength() > .001)
+            return false;
+    return true;
+}
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     Library lib;
@@ -102,6 +127,40 @@ int main(int argc, char** argv) {
         require(signedDoc.signedFile && rejects([&] { signedDoc.editable(); }),
                 "simulated signature field edit lock");
         require(!findText(src, "Skewed", 1).reason.isEmpty(), "skew locked");
+        Source outline{read("stroke.pdf")};
+        auto heading = findText(outline, "年度分析报告");
+        require(heading.reason.isEmpty() && heading.stroke && qAbs(heading.stroke->width - .71314f) < .0005,
+                "solid stroke parsed");
+        require(!findText(outline, "Dashed").reason.isEmpty() &&
+                    !findText(outline, "Hidden").reason.isEmpty(),
+                "dashed and invisible text remain protected");
+        auto headingEdit = replace(heading, "年度审核指南");
+        headingEdit.color = QColor("#2e714c");
+        Source revised{change(outline, headingEdit)};
+        write("stroke-saved.pdf", revised.bytes);
+        auto afterHeading = findText(revised, "年度审核指南");
+        require(samePositions(outline, heading, revised, afterHeading),
+                "edited title glyph positions preserved");
+        require(samePositions(outline, findText(outline, "资料库"), revised, findText(revised, "资料库")),
+                "neighbor glyph positions preserved");
+        require(afterHeading.stroke && afterHeading.stroke->color == headingEdit.color &&
+                    afterHeading.color == headingEdit.color &&
+                    qAbs(afterHeading.stroke->width - .71314) < .0005,
+                "matching fill and outline recolored together");
+        auto edge = findText(revised, "Outline");
+        auto contrast = replace(edge, "Edited");
+        contrast.color = QColor("#883377");
+        auto afterEdge = findText({change(revised, contrast)}, "Edited");
+        require(afterEdge.stroke && edge.stroke && afterEdge.stroke->color == edge.stroke->color &&
+                    afterEdge.color == contrast.color,
+                "independent outline color preserved");
+        auto moveHeading = Change{Op::Transform, 0, afterHeading.index};
+        moveHeading.pos = {0, -7};
+        Source shiftedHeading{change(revised, moveHeading)};
+        auto movedHeading = findText(shiftedHeading, "年度审核指南");
+        require(movedHeading.stroke && qAbs(movedHeading.m.f - afterHeading.m.f + 7) < .01, "outlined drag");
+        auto erasedHeading = change(shiftedHeading, {Op::Remove, 0, movedHeading.index});
+        require(!pageText(Pdf({erasedHeading}).page(0).get()).contains("年度审核指南"), "outlined removal");
         auto insertion =
             Change{Op::Insert, 0, -1, "额外文字 36", "Deng", 16, QColor(20, 30, 40, 120), {300, 625}};
         Source added{change(src, insertion)};

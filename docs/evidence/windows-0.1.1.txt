@@ -1,0 +1,100 @@
+Native window found (ms) 1240
+Idle working set (MiB) 76.6
+PASS bundled Qt6Core.dll
+PASS bundled Qt6Gui.dll
+PASS bundled Qt6Widgets.dll
+PASS bundled pdfium.dll
+PASS bundled qwindows.dll
+PASS bundled libwinpthread-1.dll
+PASS bundled libstdc++-6.dll
+PASS bundled libgcc_s_seh-1.dll
+PASS native window and normal shutdown
+
+source 123113 FIELD NOTES / 08
+
+季度报告 2027
+
+最新结果：增长 25%
+
+Independent vector chart / 001
+PASS source reopen mixed text
+PASS source input unchanged
+PASS deleted
+rotated 123108 Independent vector chart / 001
+
+最新结果：增长 25%
+
+季度报告 2027
+
+FIELD NOTES / 08
+PASS rotated reopen mixed text
+PASS rotated input unchanged
+PASS deleted
+PASS fragment target only, raster underlay, CropBox
+PASS style and position round trip
+PASS corrupt PDF rejected
+PASS wrong password rejected
+PASS overlapping original is rejected
+PASS password open and edit lock
+PASS simulated signature field edit lock
+PASS skew locked
+PASS solid stroke parsed
+PASS dashed and invisible text remain protected
+PASS edited title glyph positions preserved
+PASS neighbor glyph positions preserved
+PASS matching fill and outline recolored together
+PASS independent outline color preserved
+PASS outlined drag
+PASS outlined removal
+PASS font Dengb
+PASS font msyh
+PASS font simsun
+PASS font simhei
+PASS font simkai
+PASS font simfang
+PASS font times
+PASS font arial
+PASS font cour
+PASS edit a new document
+PASS new text upright on rotated page
+PASS missing glyph rolls back
+PASS text add + move + scale
+PASS transparent image insert
+PASS image drag and scale
+PASS image removed
+Annotation 9 visible true
+PASS render annotation 0
+Annotation 10 visible true
+PASS render annotation 1
+Annotation 12 visible true
+PASS render annotation 2
+Annotation 1 visible true
+PASS render annotation 3
+Annotation 5 visible true
+PASS render annotation 4
+Annotation 6 visible true
+PASS render annotation 5
+Annotation 15 visible true
+PASS render annotation 6
+Annotation 15 visible true
+PASS render annotation 7
+PASS note update
+PASS note removal
+PASS rotate page
+PASS merge
+PASS extract order
+PASS reorder
+PASS insert/delete page
+PASS new document
+PASS outline, glyph selection, search
+PASS long directory
+PASS safe save long path
+PASS external edit protection
+PASS invalid output preserves input
+PASS safe overwrite with backup
+PASS checkpoint reopen
+PASS render first and last
+PASS full search page 1000
+BENCH long.pdf 475052 1000 open,first,last,search (ms) 8 1 1 17
+PASS render first and last
+BENCH large.pdf 39342485 10 open,first,last,search (ms) 12 13 12 0

@@ -1,6 +1,7 @@
 #include "document.h"
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QRawFont>
 #include <QRandomGenerator>
 #include <QtEndian>
@@ -174,6 +175,124 @@ void place(FPDF_PAGE p, Obj& obj, int index, const FS_MATRIX& m) {
 QString compact(QString s) {
     return s.simplified().remove(' ');
 }
+struct Run {
+    QString text;
+    QList<float> x;
+    bool usable = true;
+};
+using Runs = QHash<int, Run>;
+// Capture real character origins (excluding PDFium's inferred spaces). Work in
+// the object's local coordinates so page rotation and scale do not enter TJ.
+Runs origins(FPDF_PAGE page, FPDF_TEXTPAGE text) {
+    QHash<FPDF_PAGEOBJECT, int> ids;
+    for (int i = 0; i < FPDFPage_CountObjects(page); ++i) {
+        auto obj = FPDFPage_GetObject(page, i);
+        if (FPDFPageObj_GetType(obj) == FPDF_PAGEOBJ_TEXT)
+            ids.insert(obj, i);
+    }
+    Runs runs;
+    const int count = FPDFText_CountChars(text);
+    for (int i = 0; i < count; ++i) {
+        if (FPDFText_IsGenerated(text, i) != 0)
+            continue;
+        auto obj = FPDFText_GetTextObject(text, i);
+        auto id = ids.value(obj, -1);
+        if (id < 0)
+            continue;
+        auto& r = runs[id];
+        if (!r.usable)
+            continue;
+        FS_MATRIX m{};
+        double px, py;
+        auto ch = FPDFText_GetUnicode(text, i);
+        if (!ch || ch > 0xffff || !FPDFText_GetCharOrigin(text, i, &px, &py) ||
+            !FPDFPageObj_GetMatrix(obj, &m)) {
+            r.usable = false;
+            continue;
+        }
+        double det = double(m.a) * m.d - double(m.b) * m.c;
+        if (det <= 1.e-6) {
+            r.usable = false;
+            continue;
+        }
+        double x = ((px - m.e) * m.d - (py - m.f) * m.c) / det;
+        double y = ((py - m.f) * m.a - (px - m.e) * m.b) / det;
+        if (!std::isfinite(x) || !std::isfinite(y) || qAbs(y) > .005 ||
+            (r.x.isEmpty() ? qAbs(x) > .005 : x <= r.x.back())) {
+            r.usable = false;
+            continue;
+        }
+        r.x.append(float(x));
+        r.text += QChar(ushort(ch));
+    }
+    return runs;
+}
+bool sameCjkGrid(const QString& a, const QString& b) {
+    auto han = [](QChar c) { return c.script() == QChar::Script_Han; };
+    return a.size() == b.size() && std::all_of(a.cbegin(), a.cend(), han) &&
+           std::all_of(b.cbegin(), b.cend(), han);
+}
+// PDFium can drop Tc/Tw when rewriting a Word-exported stream. The first
+// reopen removes that implicit character spacing, so explicit advances can
+// now reproduce the source without counting it twice.
+QByteArray preserveSpacing(QByteArray bytes, const Runs& before, const QList<Object>& expected,
+                           const Change& edit, float oldSize) {
+    Pdf candidate({bytes});
+    auto page = candidate.page(edit.page);
+    auto now = objects(page.get());
+    if (now.size() != expected.size())
+        return bytes; // final verification will reject
+    Text text(FPDFText_LoadPage(page.get()));
+    auto after = origins(page.get(), text.get());
+    text.reset();
+    bool changed = false;
+    for (qsizetype i = 0; i < now.size(); ++i) {
+        const auto& old = expected.at(i);
+        const auto& fresh = now.at(i);
+        if (old.kind != FPDF_PAGEOBJ_TEXT || fresh.kind != old.kind || !fresh.reason.isEmpty())
+            continue;
+        auto from = before.constFind(old.index), to = after.constFind(fresh.index);
+        if (from == before.cend() || to == after.cend() || !from->usable || !to->usable ||
+            from->x.size() < 2 || from->x.size() != to->x.size())
+            continue;
+        bool replacing = old.index == edit.index && edit.op == Op::Replace;
+        if (replacing &&
+            (qAbs(edit.size - oldSize) > .005f || !edit.font.isEmpty() || !sameCjkGrid(from->text, to->text)))
+            continue;
+        if (!replacing && from->text != to->text)
+            continue;
+        bool moved = false;
+        for (qsizetype k = 1; k < from->x.size(); ++k)
+            if (qAbs(from->x[k] - to->x[k]) > .0005) {
+                moved = true;
+                break;
+            }
+        if (!moved)
+            continue;
+        auto obj = FPDFPage_GetObject(page.get(), fresh.index);
+        check(FPDFText_SetPositions(obj, from->x.constData() + 1, from->x.size() - 1),
+              "无法保留原有字距，修改已取消。", "Cannot preserve character positions. Rolled back.");
+        changed = true;
+    }
+    if (!changed)
+        return bytes;
+    check(FPDFPage_GenerateContent(page.get()), "字距写入失败，修改已取消。",
+          "Cannot serialize character spacing.");
+    page.reset();
+    return serialize(candidate.doc.get());
+}
+static void restoreStroke(FPDF_PAGEOBJECT target, const TextStroke& s) {
+    check(FPDFTextObj_SetTextRenderMode(target, FPDF_TEXTRENDERMODE_FILL_STROKE) &&
+              FPDFPageObj_SetStrokeColor(target, s.color.red(), s.color.green(), s.color.blue(),
+                                         s.color.alpha()) &&
+              FPDFPageObj_SetStrokeWidth(target, s.width) && FPDFPageObj_SetLineJoin(target, s.join) &&
+              FPDFPageObj_SetLineCap(target, s.cap),
+          "无法还原原文描边，修改已取消。", "Could not restore text stroke. Rolled back.");
+}
+static bool closeColor(const QColor& a, const QColor& b) {
+    return qAbs(a.red() - b.red()) <= 1 && qAbs(a.green() - b.green()) <= 1 &&
+           qAbs(a.blue() - b.blue()) <= 1 && qAbs(a.alpha() - b.alpha()) <= 1;
+}
 } // namespace
 QByteArray change(const Source& input, const Change& e) {
     Pdf pdf(input);
@@ -183,6 +302,7 @@ QByteArray change(const Source& input, const Change& e) {
     check(measure && FPDFText_CountChars(measure.get()) <= 250000 && FPDFPage_CountObjects(p.get()) <= 50000,
           "本页对象过多或无法解析文字，已禁止内容编辑。",
           "Content editing unavailable on very complex or unreadable pages.");
+    auto spacing = origins(p.get(), measure.get());
     measure.reset();
     auto list = objects(p.get());
     bool adding = e.op == Op::Insert || e.op == Op::Image;
@@ -215,6 +335,7 @@ QByteArray change(const Source& input, const Change& e) {
         expected.removeIf([&](const Object& o) { return o.index == idx; });
     };
     auto m = old.m;
+    auto stroke = old.stroke;
     if (e.op == Op::Remove)
         remove();
     else if (e.op == Op::Transform) {
@@ -271,6 +392,12 @@ QByteArray change(const Source& input, const Change& e) {
                   FPDFPageObj_SetFillColor(target, e.color.red(), e.color.green(), e.color.blue(),
                                            e.color.alpha()),
               "无法写入文字，请更换字体。", "Cannot write text. Try another font.");
+        if (stroke) {
+            // Link matching colors for faux bold. Preserve contrasting outlines.
+            if (stroke->color == old.color)
+                stroke->color = e.color;
+            restoreStroke(target, *stroke);
+        }
         if (created) {
             if (!adding)
                 remove();
@@ -287,7 +414,7 @@ QByteArray change(const Source& input, const Change& e) {
     }
     check(FPDFPage_GenerateContent(p.get()), "页面内容流重建失败。", "Cannot regenerate content stream.");
     p.reset();
-    auto bytes = serialize(pdf.doc.get());
+    auto bytes = preserveSpacing(serialize(pdf.doc.get()), spacing, expected, e, old.size);
     Pdf verify({bytes});
     verify.editable();
     auto result = verify.page(e.page);
@@ -295,6 +422,7 @@ QByteArray change(const Source& input, const Change& e) {
     check(verify.count == pdf.count && actual.size() == expected.size(), "重开后对象数量不符，修改已取消。",
           "Unexpected object count after save.");
     QRectF changed = transform.mapRect(old.box);
+    bool foundTarget = e.op == Op::Remove;
     for (qsizetype j = 0; j < actual.size(); ++j) {
         auto& a = actual[j];
         auto& b = expected[j];
@@ -304,6 +432,15 @@ QByteArray change(const Source& input, const Change& e) {
               "重开后文字提取不符，修改已取消。请尝试另一字体。",
               "Text did not round-trip. Try a different font.");
         if (a.index == idx && e.op != Op::Remove) {
+            foundTarget = true;
+            if (stroke) {
+                check(a.stroke && closeColor(a.stroke->color, stroke->color) &&
+                          closeColor(a.color, e.op == Op::Replace ? e.color : old.color) &&
+                          qAbs(a.stroke->width - stroke->width) < .0005f && a.stroke->join == stroke->join &&
+                          a.stroke->cap == stroke->cap,
+                      "重开后描边或颜色发生变化，修改已取消。",
+                      "Stroke or color changed after reopening. Rolled back.");
+            }
             auto box = transform.mapRect(a.box);
             check(QRectF(QPointF(), pts).adjusted(-2, -2, 2, 2).contains(box),
                   "对象超出页面，请调整位置或字号。",
@@ -311,6 +448,8 @@ QByteArray change(const Source& input, const Change& e) {
             changed = changed.united(box);
         }
     }
+    check(foundTarget, "无法确认目标对象位置，修改已取消。",
+          "Could not verify the target object after reopening.");
     if (e.op == Op::Insert || e.op == Op::Replace) {
         check(compact(pageText(result.get())).contains(compact(e.text)), "新文字无法从页面提取，修改已取消。",
               "New text failed extraction.");

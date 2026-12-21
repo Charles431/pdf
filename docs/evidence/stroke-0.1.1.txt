@@ -1,0 +1,60 @@
+PASS outlined text test arguments
+PASS render page 1
+PASS 2 Tr title is editable
+PASS click opens properties
+PASS render page 1
+PASS render page 1
+PASS outlined edit applied
+PASS render page 1
+PASS outlined undo
+PASS render page 1
+PASS outlined redo
+dialog 将在原目录保留 .bak 备份，然后替换原文件。继续吗？
+PASS save outlined title
+PASS render page 1
+PASS reopen preserves stroke, weight, colors and size
+PASS old title absent
+PASS new title found once
+PASS copy new title after reopening
+PASS source unchanged and no warning
+
+Wide layout
+PASS outlined text test arguments
+PASS render page 1
+PASS 2 Tr title is editable
+PASS title visible before click at 370% zoom
+PASS click opens properties
+PASS render page 1
+PASS render page 1
+PASS outlined edit applied
+PASS render page 1
+PASS outlined undo
+PASS render page 1
+PASS outlined redo
+dialog 将在原目录保留 .bak 备份，然后替换原文件。继续吗？
+PASS save outlined title
+PASS render page 1
+PASS reopen preserves stroke, weight, colors and size
+PASS old title absent
+PASS new title found once
+PASS copy new title after reopening
+PASS source unchanged and no warning
+
+PASS original PDF SHA-256 unchanged
+PASS six untouched page streams identical (decoded)
+PASS pypdf only new phrase
+PASS same six filled rectangles, same positions and paint; no new cover
+PASS Poppler only new phrase
+PASS page 1 label edit, preserved stroke/size/color, six other streams identical
+PASS page 2 label edit, preserved stroke/size/color, six other streams identical
+PASS page 3 label edit, preserved stroke/size/color, six other streams identical
+PASS page 4 label edit, preserved stroke/size/color, six other streams identical
+PASS page 5 label edit, preserved stroke/size/color, six other streams identical
+PASS page 6 label edit, preserved stroke/size/color, six other streams identical
+PASS page 7 label edit, preserved stroke/size/color, six other streams identical
+Poppler (1144, 1480) changed bounds (781, 219, 874, 265)
+Differences inside edited run preceding last two glyphs, pixel count: 0 max channel delta: 0
+PASS no differences outside edited run
+Poppler (2408, 3116) changed bounds (1464, 462, 1839, 557)
+Differences inside edited run preceding last two glyphs, pixel count: 1 max channel delta: 15
+PASS no differences outside edited run

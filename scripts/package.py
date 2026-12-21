@@ -5,7 +5,7 @@ deps,build,out=[Path(v).resolve() for v in sys.argv[1:4]]
 root=Path(__file__).resolve().parents[1]
 qt=deps/'qt'
 mw=qt/'Tools/mingw1310_64'
-package=out/'PDFStudio-0.1.0-win-x64'
+package=out/'PDFStudio-0.1.1-win-x64'
 if package.exists() and any(package.iterdir()):
     raise SystemExit('Use a fresh output folder. Existing files will not be overwritten: '+str(package))
 package.mkdir(parents=True,exist_ok=True)

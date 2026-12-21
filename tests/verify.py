@@ -30,29 +30,46 @@ os.environ['QT_SCALE_FACTOR']='1.5'
 invoke('ui_test',['--english'])
 os.environ['QT_SCALE_FACTOR']='1'
 invoke('ui_test')
+def count(p):
+    return sum(op==b're' for args,op in p.get_contents().operations)
+def raster(tag):
+    cmd=['pdftoppm','-scale-to','1080','-singlefile','-png',files/(tag+'.pdf'),files/tag]
+    subprocess.run(cmd,check=True)
+poppler=shutil.which('pdftotext') and shutil.which('pdftoppm')
+if poppler:
+    from PIL import Image,ImageChops
 for name in ['source','rotated']:
     source=PdfReader(files/(name+'.pdf')).pages[0]
     saved=PdfReader(files/(name+'-saved.pdf')).pages[0]
     text=saved.extract_text()
     require(all(w in text for w in ['最新结果：增长 25%','季度报告 2027']) and not any(w in text for w in ['原始文字','Original','Edited']),name+' pypdf text')
     require(source.rotation==saved.rotation,name+' page rotation')
-    count=lambda p:sum(op==b're' for args,op in p.get_contents().operations)
     require(count(saved)==count(source),name+' no inserted rectangle')
     type0=[f.get_object() for f in saved['/Resources']['/Font'].values() if f.get_object().get('/Subtype')=='/Type0']
     require(len(type0)>=2 and all('/ToUnicode' in f for f in type0),name+' independent ToUnicode maps')
-    if shutil.which('pdftotext') and shutil.which('pdftoppm'):
-        def raster(tag):
-            cmd=['pdftoppm','-scale-to','1080','-singlefile','-png',files/(tag+'.pdf'),files/tag]
-            subprocess.run(cmd,check=True)
+    if poppler:
         raster(name);raster(name+'-saved')
         text=subprocess.check_output(['pdftotext','-enc','UTF-8','-layout',files/(name+'-saved.pdf'),'-']).decode('utf-8')
         require('最新结果' in text and '季度报告' in text and '原始文字' not in text and 'Original' not in text,name+' Poppler text')
-        from PIL import Image,ImageChops
         a,b=[Image.open(files/(n+'.png')).convert('RGB') for n in (name,name+'-saved')]
         if name=='rotated':a,b=a.rotate(90,expand=True),b.rotate(90,expand=True)
         rect=(0,435,a.width,a.height)
         require(ImageChops.difference(a.crop(rect),b.crop(rect)).getbbox() is None,name+' chart + footer pixels identical')
 require('财务报告 98' in PdfReader(files/'testing/编辑副本.pdf').pages[0].extract_text(),'desktop-edited PDF in pypdf')
+original=PdfReader(files/'stroke.pdf').pages[0]
+updated=PdfReader(files/'stroke-saved.pdf').pages[0]
+words=updated.extract_text()
+require('年度审核指南' in words and '年度分析报告' not in words and '资料库' in words,'outlined title pypdf text')
+require(count(original)==count(updated),'outlined title no inserted rectangle')
+if poppler:
+    words=subprocess.check_output(['pdftotext','-enc','UTF-8','-layout',files/'stroke-saved.pdf','-']).decode('utf-8')
+    require('年度审核指南' in words and '年度分析报告' not in words,'outlined title Poppler text')
+    raster('stroke')
+    raster('stroke-saved')
+    a,b=[Image.open(files/(name+'.png')).convert('RGB') for name in ['stroke','stroke-saved']]
+    changed=ImageChops.difference(a,b).getbbox()
+    require(changed and changed[0]>=288 and changed[1]>=145 and changed[2]<=510 and changed[3]<=205,
+            'outlined title Poppler differences confined to edited text')
 layered=PdfReader(files/'layers-saved.pdf')
 require('OLDFRAG' not in layered.pages[0].extract_text() and 'OLDFRAG' in layered.pages[1].extract_text(),'same word retained on other page')
 require(layered.pages[0].images[0].data==PdfReader(files/'layers.pdf').pages[0].images[0].data,'raster underlay retained')

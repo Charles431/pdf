@@ -14,7 +14,7 @@ pwsh -NoProfile -File scripts/build.ps1
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1 -Offline -Destination build-release/second
-pwsh -NoProfile -File tests/native_smoke.ps1 -Package build-release/second/PDFStudio-0.1.0-win-x64
+pwsh -NoProfile -File tests/native_smoke.ps1 -Package build-release/second/PDFStudio-0.1.1-win-x64
 ```
 
 -Offline 需要已准备好的依赖目录。脚本只改变当前进程环境。使用 -Deps、-Build 和 -Destination 可把依赖、构建和交付分离。本次工作区直接复用项目旁的 work。若在原工作区的源码目录继续开发，可执行下列命令。
@@ -46,6 +46,12 @@ pwsh -NoProfile -File scripts/build.ps1 -Offline -Deps ../../work -Build ../../w
 4. 校验实际重开后的对象数、各文字对象内容、页面提取、删除位置是否残留旧文字和可见版面。对象边缘的自动分隔空白在比较时忽略，内部空白严格匹配。若替换内容包含旧词（例如增加后缀），原区域检查会跳过该子串。光栅对比按最长边 1200 像素，放宽编辑区周围 5 像素，区域外差异超过 60 个像素会回滚。这是启发式保护，不能证明所有图层或屏幕分辨率完全一致。
 5. 保存前写入恢复点，历史保留上限为 25 份或约 160 MiB，至少保留两份以便撤销。正式保存将数据写入目标旁临时文件，FlushFileBuffers 后关闭句柄，逐字节复读并尝试打开首尾页。覆盖原件前校验打开时的 SHA-256，复制备份，再调用 MoveFileExW。文件并发写入仍有时间窗口，网络共享和掉电不在已验证范围内。
 6. 后续 OCR 可通过实现接受 Frame 图像、返回按 PDF 坐标标注的识别结果接入独立工作队列，提交前复用 mutation 与回读验证。压缩可提供 Source 到候选 QByteArray 的独立转换并增加全页差异检查。当前不加载相应模型或库。
+
+### Word 标题与字距回归
+
+0.1.1 允许实线填充加描边（`2 Tr`）。读取填充与描边颜色、线宽、端点和连接样式，重写后重新打开核对。虚线、不可见或带文字裁剪的模式继续锁定。PDFium 重建页面时可能丢失 `Tc` 字距，因此在生成前记录每个有效字形的起点。用文本矩阵的逆变换换算到局部坐标，排除推测空白、非水平基线与非递增序列。生成后先回读，只有单行文字的起点确实变动时才用 `FPDFText_SetPositions` 恢复位置。未改动的相邻对象要求文字相同，替换的目标要求自动匹配、字号不变且新旧内容为等长汉字。最终继续执行文字、描边和编辑区外渲染校验。额外回读可能增加大文件的编辑耗时。
+
+`tests/fixtures.py` 生成不依赖外部文档的 `stroke.pdf`。运行 `ctest --test-dir build-release -R "outlined_title|engine" --output-on-failure` 可复测。完整脚本还执行独立的 pypdf 检查，检测到 Poppler 时增加独立图像差分。
 
 ## 发布检查
 

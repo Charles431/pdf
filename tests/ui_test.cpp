@@ -37,7 +37,8 @@ int main(int argc, char** argv) {
     int result = 0;
     try {
         Studio w(folder);
-        w.resize(1310, 880);
+        // Reproduce the wide fit-to-width layout where the title was locked.
+        w.resize(app.arguments().contains("--stroke") ? QSize(2560, 1368) : QSize(1310, 880));
         w.show();
         QTest::qWait(80);
         QString unexpected;
@@ -63,7 +64,87 @@ int main(int argc, char** argv) {
                   "render page " + QString::number(page + 1));
             QTest::qWait(100);
         };
-        if (app.arguments().contains("--recover")) {
+        if (app.arguments().contains("--stroke")) {
+            const auto args = app.arguments();
+            ensure(args.size() == 6, "outlined text test arguments");
+            const auto source = readLocal(args[3]);
+            const auto old = args[4], replacement = args[5];
+            const auto path = folder + "/stroke-ui.pdf";
+            QDir().mkpath(folder);
+            checkpoint(path, source);
+            w.openFile(path);
+            waitPage(0);
+            auto v = w.ready();
+            auto locate = [&](const QString& match) {
+                for (const auto& o : v->visibleFrame(0)->items)
+                    if (o.text.trimmed() == match)
+                        return o;
+                throw QString("Title not found");
+            };
+            auto point = [&](QPointF p) {
+                const auto origin = v->layoutPages[0].topLeft() - QPointF(v->horizontalScrollBar()->value(),
+                                                                          v->verticalScrollBar()->value());
+                return (origin + v->visibleFrame(0)->display.map(p) * v->zoom).toPoint();
+            };
+            const auto original = locate(old);
+            ensure(original.stroke.has_value() && original.reason.isEmpty(), "2 Tr title is editable");
+            w.sections->setCurrentIndex(2);
+            const auto hit = point(original.box.center());
+            ensure(v->viewport()->rect().contains(hit),
+                   QString("title visible before click at %1% zoom").arg(qRound(v->zoom * 100)));
+            QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, hit);
+            ensure(w.inspector->isVisible() && w.content->text().trimmed() == old, "click opens properties");
+            waitPage(0);
+            w.grab().save(folder + "/stroke-edit.png");
+            QApplication::clipboard()->setText(replacement);
+            QTest::keyClick(w.content, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(w.content, Qt::Key_V, Qt::ControlModifier);
+            QTest::mouseClick(w.apply, Qt::LeftButton);
+            waitPage(0);
+            ensure(v->dirty() && unexpected.isEmpty(), "outlined edit applied");
+            QTest::keyClick(v, Qt::Key_Z, Qt::ControlModifier);
+            waitPage(0);
+            ensure(!v->dirty() && locate(old).stroke.has_value(), "outlined undo");
+            QTest::keyClick(v, Qt::Key_Y, Qt::ControlModifier);
+            waitPage(0);
+            ensure(v->dirty() && locate(replacement).stroke.has_value(), "outlined redo");
+            QTest::keyClick(v, Qt::Key_S, Qt::ControlModifier);
+            ensure(!v->dirty() && readLocal(path) != source, "save outlined title");
+            w.closeTab(0);
+            w.openFile(path);
+            waitPage(0);
+            v = w.ready();
+            w.activateWindow();
+            v->setFocus();
+            QTest::qWait(60);
+            const auto changed = locate(replacement);
+            ensure(changed.stroke && changed.reason.isEmpty() && changed.color == original.color &&
+                       changed.stroke->color == original.stroke->color &&
+                       qAbs(changed.stroke->width - original.stroke->width) < .0005 &&
+                       qAbs(changed.size - original.size) < .005,
+                   "reopen preserves stroke, weight, colors and size");
+            QTest::keyClick(v, Qt::Key_F, Qt::ControlModifier);
+            w.query->setText(old);
+            QTest::keyClick(w.query, Qt::Key_Return);
+            until([&] { return w.status->text().contains("0 处"); }, "old title absent");
+            w.query->setText(replacement);
+            QTest::keyClick(w.query, Qt::Key_Return);
+            until([&] { return w.results->count() == 1; }, "new title found once");
+            w.setTool(Tool::Read);
+            QTest::qWait(80);
+            auto a = point({changed.box.left() + 2, changed.box.center().y()});
+            auto b = point({changed.box.right() - 2, changed.box.center().y()});
+            QTest::mousePress(v->viewport(), Qt::LeftButton, Qt::NoModifier, a);
+            QTest::mouseMove(v->viewport(), b, 20);
+            QTest::mouseRelease(v->viewport(), Qt::LeftButton, Qt::NoModifier, b);
+            QApplication::clipboard()->clear();
+            QTest::keyClick(v, Qt::Key_C, Qt::ControlModifier);
+            ensure(QApplication::clipboard()->text().trimmed() == replacement,
+                   "copy new title after reopening");
+            w.grab().save(folder + "/stroke-after.png");
+            ensure(readLocal(args[3]) == source && unexpected.isEmpty(), "source unchanged and no warning");
+            w.closeTab(0);
+        } else if (app.arguments().contains("--recover")) {
             w.recover();
             waitPage(0);
             auto v = w.ready();

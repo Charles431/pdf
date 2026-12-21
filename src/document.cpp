@@ -97,6 +97,18 @@ QTransform toDisplay(FPDF_PAGE p) {
          y = (at(0, 10000) - z) / FPDF_GetPageHeightF(p);
     return QTransform(x.x(), x.y(), y.x(), y.y(), z.x(), z.y()).inverted();
 }
+static std::optional<TextStroke> solidStroke(FPDF_PAGEOBJECT o) {
+    unsigned r = 0, g = 0, b = 0, a = 0;
+    TextStroke s;
+    s.join = FPDFPageObj_GetLineJoin(o);
+    s.cap = FPDFPageObj_GetLineCap(o);
+    if (!FPDFPageObj_GetStrokeColor(o, &r, &g, &b, &a) || !FPDFPageObj_GetStrokeWidth(o, &s.width) ||
+        !std::isfinite(s.width) || s.width < 0 || FPDFPageObj_GetDashCount(o) != 0 || s.join < 0 ||
+        s.join > FPDF_LINEJOIN_BEVEL || s.cap < 0 || s.cap > FPDF_LINECAP_PROJECTING_SQUARE)
+        return std::nullopt;
+    s.color = QColor(r, g, b, a);
+    return s;
+}
 QList<Object> objects(FPDF_PAGE p) {
     Text t(FPDFText_LoadPage(p));
     QList<Object> result;
@@ -130,17 +142,33 @@ QList<Object> objects(FPDF_PAGE p) {
                 FPDFFont_GetBaseFontName(f, name, sizeof name);
             item.font = QString::fromUtf8(name);
             unsigned r = 0, g = 0, b = 0, a = 255;
-            FPDFPageObj_GetFillColor(o, &r, &g, &b, &a);
+            bool hasFill = FPDFPageObj_GetFillColor(o, &r, &g, &b, &a);
             item.color = QColor(r, g, b, a);
             FPDFTextObj_GetFontSize(o, &item.size);
+            auto mode = FPDFTextObj_GetTextRenderMode(o);
+            if (mode == FPDF_TEXTRENDERMODE_FILL_STROKE)
+                item.stroke = solidStroke(o);
+            if (!item.reason.isEmpty()) {
+                result.push_back(item);
+                continue;
+            }
             if (unmapped.contains(o) || item.text.trimmed().isEmpty() ||
                 item.text.contains(QChar::ReplacementCharacter) || item.text.contains(QChar(0)) ||
-                item.text.contains('\n') || item.text.contains('\r') ||
-                FPDFTextObj_GetTextRenderMode(o) != FPDF_TEXTRENDERMODE_FILL ||
-                std::abs(m.a * m.c + m.b * m.d) > .001 * std::hypot(m.a, m.b) * std::hypot(m.c, m.d) ||
-                m.a * m.d - m.b * m.c <= 0 || item.size <= 0 || item.size > 500)
-                item.reason = tr2("无法可靠还原编码、描边或倾斜变换，已锁定。",
-                                  "Encoding, paint mode or skew is unsupported.");
+                item.text.contains('\n') || item.text.contains('\r'))
+                item.reason = tr2("无法可靠提取该对象的单行文字，已锁定。",
+                                  "Cannot reliably extract a single line from this object.");
+            else if (std::abs(m.a * m.c + m.b * m.d) > .001 * std::hypot(m.a, m.b) * std::hypot(m.c, m.d) ||
+                     m.a * m.d - m.b * m.c <= 0 || !std::isfinite(item.size) || item.size <= 0 ||
+                     item.size > 500)
+                item.reason = tr2("此文字的变换或字号超出支持范围，已锁定。",
+                                  "Unsupported text transform or font size.");
+            else if (mode == FPDF_TEXTRENDERMODE_FILL_STROKE && !item.stroke)
+                item.reason = tr2("无法保留该文字的虚线或特殊描边，已锁定。",
+                                  "Cannot preserve dashed or unsupported text strokes.");
+            else if (!hasFill ||
+                     (mode != FPDF_TEXTRENDERMODE_FILL && mode != FPDF_TEXTRENDERMODE_FILL_STROKE))
+                item.reason = tr2("当前支持普通填充文字和实线描边的填充文字。此对象的绘制方式暂不支持。",
+                                  "Only filled text with an optional solid stroke can be edited.");
         }
         result.push_back(item);
     }
