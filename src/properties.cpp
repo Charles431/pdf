@@ -15,6 +15,8 @@ void Studio::buildInspector() {
     auto close = new QPushButton("×");
     row->addWidget(close);
     connect(close, &QPushButton::clicked, this, [this] {
+        if (!discardDraft())
+            return;
         inspector->hide();
         if (auto v = ready())
             v->clearSelection();
@@ -90,6 +92,13 @@ void Studio::buildInspector() {
 }
 void Studio::setTool(Tool t) {
     auto v = ready();
+    if (!discardDraft()) {
+        QSignalBlocker block(sections);
+        int tab = editMark ? 3 : 2;
+        sections->setCurrentIndex(tab);
+        ribbon->setCurrentIndex(tab);
+        return;
+    }
     inspector->hide();
     if (!v)
         return;
@@ -307,12 +316,45 @@ QVariantList Studio::propertyValues() const {
             xField->value(), yField->value(),       scaleField->value(),
             color,           alpha->value()};
 }
+void Studio::restructure(bool merge) {
+    auto v = ready();
+    if (!v || !inspector->isVisible() || creating || editMark || v->selected.kind != FPDF_PAGEOBJ_TEXT) {
+        warn(tr2("请先在编辑模式下选中一段原文。", "Select an existing text object first."));
+        return;
+    }
+    if (draftValues != propertyValues()) {
+        warn(tr2("请先应用当前属性修改。", "Apply pending property changes first."));
+        return;
+    }
+    int cut = 0;
+    double leading = 0;
+    if (!merge) {
+        cut = content->cursorPosition();
+        if (content->hasSelectedText() || cut <= 0 || cut >= content->text().size()) {
+            warn(tr2("请先在右侧“内容”框内点击要拆分的位置。",
+                     "Click between characters in the Text field first."));
+            content->setFocus();
+            return;
+        }
+        bool ok = false;
+        leading = QInputDialog::getDouble(this, tr2("拆分文字", "Split text"),
+                                          tr2("第二段的行距（磅）\n0 表示保留在原行，正值表示另起一行。",
+                                              "Line spacing in points\n0 keeps both runs on the same line."),
+                                          0, 0, 1000, 2, &ok);
+        if (!ok)
+            return;
+    }
+    mutation(v, [page = draft.page, index = draft.index, cut, leading](const Source& s) {
+        return reshapeText(s, page, index, cut, leading);
+    });
+}
 void Studio::applyEdit(bool erase) {
     auto v = ready();
     if (!v || !inspector->isVisible() || (creating && erase) || v->selectionPage != draft.page)
         return;
     auto tint = color;
-    tint.setAlphaF(alpha->value() / 100.);
+    if (alpha->value() != qRound(color.alphaF() * 100))
+        tint.setAlphaF(alpha->value() / 100.);
     if (editMark) {
         auto m = v->marked;
         m.color = tint;
@@ -328,6 +370,10 @@ void Studio::applyEdit(bool erase) {
     }
     auto e = draft;
     e.pos = {xField->value(), yField->value()};
+    if (qAbs(e.pos.x() - draft.pos.x()) < .0051)
+        e.pos.setX(draft.pos.x());
+    if (qAbs(e.pos.y() - draft.pos.y()) < .0051)
+        e.pos.setY(draft.pos.y());
     if (erase)
         e.op = Op::Remove;
     else if (e.op == Op::Image)
@@ -340,6 +386,8 @@ void Studio::applyEdit(bool erase) {
         e.text = content->text();
         e.font = fonts->currentData().toString();
         e.size = sizeField->value();
+        if (qAbs(e.size - draft.size) < .0051)
+            e.size = draft.size;
         e.color = tint;
         if (e.text.isEmpty()) {
             warn(tr2("删除整段请点击“删除所选对象”。", "Use Delete selection to remove the text object."));

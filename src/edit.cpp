@@ -1,7 +1,8 @@
-#include "document.h"
+#include "tasks.h"
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QSet>
 #include <QRawFont>
 #include <QRandomGenerator>
 #include <QtEndian>
@@ -155,7 +156,17 @@ Font loadMapped(FPDF_DOCUMENT doc, const QByteArray& ttf, const QString& text, Q
 }
 QString matchedFont(QString base, const QString& text) {
     auto name = base.toLower();
-    bool latin = text.toLatin1() == text && !text.contains('?');
+    bool latin = std::all_of(text.cbegin(), text.cend(), [](QChar c) { return c.unicode() <= 255; });
+    if (name.contains("宋体") || name.contains("song") || name.contains("simsun"))
+        return "simsun";
+    if (name.contains("微软雅黑") || name.contains("yahei"))
+        return "msyh";
+    if (name.contains("楷体") || name.contains("kaiti"))
+        return "simkai";
+    if (name.contains("黑体") || name.contains("heiti"))
+        return "simhei";
+    if (latin && name.contains("calibri"))
+        return "calibri";
     if (latin && name.contains("times"))
         return "times";
     if (latin && name.contains("courier"))
@@ -165,7 +176,20 @@ QString matchedFont(QString base, const QString& text) {
     for (QString f : {"simsun", "simhei", "simkai", "simfang", "msyh"})
         if (name.contains(f))
             return f;
-    return name.contains("bold") ? "Dengb" : "Deng";
+    return name.contains("bold") || name.contains("dengb") ? "Dengb" : "Deng";
+}
+QByteArray autoSubset(const QString& base, const QString& text) {
+    QStringList choices{matchedFont(base, text), "Deng", "msyh", "simsun", "simhei", "arial"};
+    choices.removeDuplicates();
+    for (const auto& family : choices) {
+        try {
+            return subset(family, text);
+        } catch (const QString&) {
+            // A different installed face may cover all glyphs and allow subsetting.
+        }
+    }
+    throw tr2("没有找到能完整嵌入这段文字的本机字体。请检查字体或分段输入。",
+              "No installed embeddable font covers this text. Check fonts or split the run.");
 }
 void place(FPDF_PAGE p, Obj& obj, int index, const FS_MATRIX& m) {
     check(obj && FPDFPageObj_SetMatrix(obj.get(), &m), "无法设置对象位置。", "Cannot position object.");
@@ -380,7 +404,7 @@ QByteArray change(const Source& input, const Change& e) {
         FPDF_PAGEOBJECT target = original;
         Obj created;
         if (!standard) {
-            auto data = subset(e.font.isEmpty() ? matchedFont(old.font, e.text) : e.font, e.text);
+            auto data = e.font.isEmpty() ? autoSubset(old.font, e.text) : subset(e.font, e.text);
             embedded = loadMapped(pdf.doc.get(), data, e.text, codes);
             check(bool(embedded), "字体嵌入失败。", "Could not embed font.");
             created.reset(FPDFPageObj_CreateTextObj(pdf.doc.get(), embedded.get(), e.size));
@@ -490,5 +514,225 @@ QByteArray change(const Source& input, const Change& e) {
                           "Pixels outside the edit changed. Rolled back.");
     }
     return bytes;
+}
+
+QByteArray reshapeText(const Source& input, int pageIndex, int index, int splitAt, double leading) {
+    Pdf pdf(input);
+    pdf.editable();
+    auto page = pdf.page(pageIndex);
+    auto expected = objects(page.get());
+    auto it =
+        std::find_if(expected.cbegin(), expected.cend(), [&](const Object& o) { return o.index == index; });
+    const int slot = int(it - expected.cbegin());
+    const bool merging = splitAt == 0;
+    const int removeCount = merging ? 2 : 1;
+    check(slot + removeCount <= expected.size() && splitAt >= 0 && leading >= 0 && leading <= 1000,
+          "请选中文字，合并需要相邻的后一段。", "Select a text run with a following neighbor for joining.");
+    Text measure(FPDFText_LoadPage(page.get()));
+    auto sourceRuns = origins(page.get(), measure.get());
+    measure.reset();
+    const Object first = expected[slot];
+    auto get = [&](const Object& item) {
+        Run r = sourceRuns.value(item.index);
+        check(item.kind == FPDF_PAGEOBJ_TEXT && item.reason.isEmpty() && r.usable && !r.x.empty() &&
+                  r.text.trimmed() == item.text.trimmed() && r.text.size() <= 4096,
+              "当前对象的字形与文字无法逐一对应。", "Each character needs a distinct glyph position.");
+        return r;
+    };
+    const auto m = first.m;
+    auto run = get(first);
+    auto secondMatrix = m;
+    Run second;
+    QRectF changed = first.box;
+    if (merging) {
+        const auto& next = expected[slot + 1];
+        const auto n = next.m;
+        auto nextRun = get(next);
+        auto family = [](QString s) { return s.size() > 7 && s[6] == '+' ? s.mid(7) : s; };
+        check(next.index == index + 1 && family(next.font) == family(first.font) &&
+                  next.color == first.color && next.stroke == first.stroke &&
+                  qAbs(next.size - first.size) < .001 &&
+                  qAbs(n.a - m.a) + qAbs(n.b - m.b) + qAbs(n.c - m.c) + qAbs(n.d - m.d) < .0001,
+              "仅能合并内容流中连续、字体和样式一致的对象。",
+              "Join consecutive runs with matching font and style.");
+        const auto relative = QTransform(m.a, m.b, m.c, m.d, m.e, m.f).inverted().map(QPointF(n.e, n.f));
+        double gap = relative.x() - run.x.last();
+        check(qAbs(relative.y()) < .02 && gap > .1 * first.size && gap < 1.65 * first.size &&
+                  run.text.size() + nextRun.text.size() <= 4096,
+              "这两段不在同一行、间距过大或存在重叠。",
+              "Runs must be adjacent, ordered and on the same baseline.");
+        run.text += nextRun.text;
+        for (float x : nextRun.x)
+            run.x.append(x + relative.x());
+        changed = changed.united(next.box);
+    } else {
+        check(splitAt < run.text.size() && run.text == first.text &&
+                  !run.text.left(splitAt).trimmed().isEmpty() && !run.text.mid(splitAt).trimmed().isEmpty() &&
+                  (leading == 0 || leading >= first.size),
+              "请在两个有效字符之间拆分。换行时行距至少为一个字号。",
+              "Choose an interior split. Line spacing must be at least one em.");
+        second.text = run.text.mid(splitAt);
+        const float start = run.x[splitAt];
+        for (float x : run.x.mid(splitAt))
+            second.x.append(x - start);
+        secondMatrix.e += leading > 0 ? -m.c * leading : m.a * start;
+        secondMatrix.f += leading > 0 ? -m.d * leading : m.b * start;
+        run.text.truncate(splitAt);
+        run.x.resize(splitAt);
+    }
+    const auto display = toDisplay(page.get());
+    const QSizeF size(FPDF_GetPageWidthF(page.get()), FPDF_GetPageHeightF(page.get()));
+    const auto raster = size.scaled({1600, 1600}, Qt::KeepAspectRatio).toSize().expandedTo({1, 1});
+    const auto before = pdf.render(pageIndex, raster);
+    const auto all = run.text + second.text;
+    QList<uint32_t> codes;
+    Font embedded;
+    auto font = FPDFTextObj_GetFont(FPDFPage_GetObject(page.get(), index));
+    if (!(first.font.startsWith("Helvetica") || first.font.startsWith("Times-") ||
+          first.font.startsWith("Courier")) ||
+        !std::all_of(all.cbegin(), all.cend(),
+                     [](QChar c) { return c.unicode() >= 32 && c.unicode() < 127; })) {
+        auto bytes = autoSubset(first.font, all);
+        embedded = loadMapped(pdf.doc.get(), bytes, all, codes);
+        font = embedded.get();
+    }
+    check(font, "字体无法加载。", "Could not load the font.");
+    auto make = [&](const Run& part, int offset) {
+        Obj obj(FPDFPageObj_CreateTextObj(pdf.doc.get(), font, first.size));
+        auto color = first.color;
+        check(
+            obj &&
+                (codes.isEmpty()
+                     ? FPDFText_SetText(obj.get(), wide(part.text))
+                     : FPDFText_SetCharcodes(obj.get(), codes.constData() + offset, part.text.size())) &&
+                (part.x.size() == 1 ||
+                 FPDFText_SetPositions(obj.get(), part.x.constData() + 1, part.x.size() - 1)) &&
+                FPDFPageObj_SetFillColor(obj.get(), color.red(), color.green(), color.blue(), color.alpha()),
+            "无法重建文字或字距。", "Could not reconstruct glyphs or spacing.");
+        if (first.stroke)
+            restoreStroke(obj.get(), *first.stroke);
+        return obj;
+    };
+    auto a = make(run, 0);
+    Obj b;
+    if (!merging)
+        b = make(second, splitAt);
+    for (int k = removeCount - 1; k >= 0; --k) {
+        auto obj = FPDFPage_GetObject(page.get(), index + k);
+        check(FPDFPage_RemoveObject(page.get(), obj), "原文移除失败。", "Could not remove old text.");
+        FPDFPageObj_Destroy(obj);
+        expected.removeAt(slot + k);
+    }
+    place(page.get(), a, index, m);
+    expected.insert(slot, Object{-1, FPDF_PAGEOBJ_TEXT, run.text});
+    if (!merging) {
+        place(page.get(), b, index + 1, secondMatrix);
+        expected.insert(slot + 1, Object{-2, FPDF_PAGEOBJ_TEXT, second.text});
+    }
+    check(FPDFPage_GenerateContent(page.get()), "内容流重建失败。", "Could not regenerate the page.");
+    page.reset();
+    auto bytes = preserveSpacing(serialize(pdf.doc.get()), sourceRuns, expected,
+                                 {Op::Transform, pageIndex, index}, first.size);
+    Pdf saved({bytes});
+    saved.editable();
+    auto reopened = saved.page(pageIndex);
+    auto actual = objects(reopened.get());
+    Text text(FPDFText_LoadPage(reopened.get()));
+    auto savedRuns = origins(reopened.get(), text.get());
+    check(actual.size() == expected.size() && saved.count == pdf.count, "对象数量变化异常。",
+          "Unexpected object count.");
+    for (int k = 0; k < actual.size(); ++k) {
+        const auto& item = actual[k];
+        check(item.kind == expected[k].kind && item.text.trimmed() == expected[k].text.trimmed(),
+              "重新提取的文字不一致，已回滚。", "Extracted text changed. Rolled back.");
+        if (expected[k].index >= 0)
+            continue;
+        const auto& wanted = k == slot ? run : second;
+        const auto& matrix = k == slot ? m : secondMatrix;
+        const auto found = savedRuns.value(item.index);
+        check(item.reason.isEmpty() && found.usable && found.x.size() == wanted.x.size() &&
+                  closeColor(item.color, first.color) && item.stroke == first.stroke &&
+                  qAbs(item.m.e - matrix.e) + qAbs(item.m.f - matrix.f) < .02 &&
+                  QRectF({}, size).adjusted(-2, -2, 2, 2).contains(display.mapRect(item.box)),
+              "重开后文字样式或位置异常，已回滚。", "Style or placement changed. Rolled back.");
+        for (int i = 0; i < found.x.size(); ++i)
+            check(qAbs(found.x[i] - wanted.x[i]) < .02, "字距变化异常，已回滚。",
+                  "Spacing changed. Rolled back.");
+        if (k != slot && leading > 0) {
+            for (int j = 0; j < actual.size(); ++j)
+                check(j == k || actual[j].kind != FPDF_PAGEOBJ_TEXT || !item.box.intersects(actual[j].box),
+                      "换行将与其他文字相交，请调整行距。", "New line overlaps other text. Adjust spacing.");
+        }
+        changed = changed.united(item.box);
+    }
+    const auto after = saved.render(pageIndex, raster);
+    auto rect = QTransform::fromScale(raster.width() / size.width(), raster.height() / size.height())
+                    .mapRect(display.mapRect(changed))
+                    .toAlignedRect()
+                    .adjusted(-4, -4, 4, 4);
+    int external = 0, inside = 0, ink = 0;
+    for (int y = 0; y < before.height(); ++y) {
+        auto p = reinterpret_cast<const QRgb*>(before.constScanLine(y));
+        auto q = reinterpret_cast<const QRgb*>(after.constScanLine(y));
+        for (int x = 0; x < before.width(); ++x) {
+            if (!rect.contains(x, y)) {
+                external += p[x] != q[x];
+                continue;
+            }
+            ink += p[x] != qRgb(255, 255, 255);
+            inside += qAbs(qGray(p[x]) - qGray(q[x])) > 24;
+        }
+    }
+    check(external <= 60 && (leading > 0 || inside <= qMax(24, ink / 16)),
+          "视觉校验未通过，已取消以保护原排版。", "Visual verification failed. Change discarded.");
+    return bytes;
+}
+
+// A single subset per OCR page keeps repeated words from duplicating font files.
+// Text uses PDF rendering mode 3. Only the original scan paints visible pixels.
+void addSearchLayer(FPDF_DOCUMENT layers, FPDF_PAGE source, int index, const QList<RecognizedLine>& lines) {
+    Page page(FPDFPage_New(layers, index, FPDF_GetPageWidthF(source), FPDF_GetPageHeightF(source)));
+    check(bool(page), "无法创建识别图层。", "Cannot create OCR layer.");
+    FS_RECTF crop{};
+    check(FPDF_GetPageBoundingBox(source, &crop), "页面裁剪范围无效。", "Invalid page bounds.");
+    FPDFPage_SetMediaBox(page.get(), crop.left, crop.bottom, crop.right, crop.top);
+    auto back = toDisplay(source).inverted();
+    QString alphabet;
+    QSet<QChar> unique;
+    for (const auto& line : lines)
+        for (auto ch : line.text) {
+            if (!unique.contains(ch))
+                alphabet.append(ch);
+            unique.insert(ch);
+        }
+    check(!alphabet.isEmpty() && alphabet.size() < 64000, "识别结果为空或字符集过大。",
+          "Empty or oversized OCR alphabet.");
+    QList<uint32_t> ids;
+    auto ttf = autoSubset({}, alphabet);
+    auto font = loadMapped(layers, ttf, alphabet, ids);
+    check(bool(font), "OCR 字体嵌入失败。", "Could not embed the searchable font.");
+    QHash<QChar, uint32_t> map;
+    for (int k = 0; k < alphabet.size(); ++k)
+        map[alphabet[k]] = ids[k];
+    for (const auto& line : lines) {
+        QList<uint32_t> codes;
+        for (QChar ch : line.text)
+            codes.append(map.value(ch));
+        Obj obj(FPDFPageObj_CreateTextObj(layers, font.get(), 1.f));
+        check(obj && FPDFText_SetCharcodes(obj.get(), codes.constData(), codes.size()) &&
+                  FPDFTextObj_SetTextRenderMode(obj.get(), FPDF_TEXTRENDERMODE_INVISIBLE),
+              "隐藏文字层生成失败。", "Search layer creation failed.");
+        const auto box = bounds(obj.get());
+        check(box.width() > 0 && box.height() > 0 && line.box.isValid(), "识别文字位置无效。",
+              "Invalid OCR text position.");
+        auto sx = line.box.width() / box.width(), sy = line.box.height() / box.height();
+        QPointF origin =
+            back.map(QPointF(line.box.left() - box.left() * sx, line.box.bottom() + box.top() * sy));
+        QPointF x = back.map(QPointF(sx, 0)) - back.map(QPointF());
+        QPointF y = back.map(QPointF(0, -sy)) - back.map(QPointF());
+        place(page.get(), obj, FPDFPage_CountObjects(page.get()),
+              {float(x.x()), float(x.y()), float(y.x()), float(y.y()), float(origin.x()), float(origin.y())});
+    }
+    check(FPDFPage_GenerateContent(page.get()), "文字层写入失败。", "Could not write searchable text.");
 }
 } // namespace studio

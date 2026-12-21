@@ -1,0 +1,58 @@
+== Local 7-page copy - edit UI at 370 percent ==
+PASS outlined text test arguments
+PASS render page 1
+PASS 2 Tr title is editable
+PASS title visible before click at 370% zoom
+PASS click opens properties
+PASS render page 1
+PASS render page 1
+PASS outlined edit applied
+PASS render page 1
+PASS outlined undo
+PASS render page 1
+PASS outlined redo
+dialog 将在原目录保留 .bak 备份，然后替换原文件。继续吗？
+PASS save outlined title
+PASS render page 1
+PASS reopen preserves stroke, weight, colors and size
+PASS old title absent
+PASS new title found once
+PASS copy new title after reopening
+PASS source unchanged and no warning
+
+== Local copy and first two pages rendered as 300 dpi images - no original text included ==
+ocr rc 0 result {'changed': 0, 'finished': True, 'images': 0, 'input': 389103, 'ms': 18, 'output': 0, 'skipped': 7, 'warnings': 0} elapsed_ms 61
+compress rc 0 result {'changed': 7, 'finished': True, 'images': 0, 'input': 389103, 'ms': 281, 'output': 377078, 'skipped': 0, 'warnings': 0} elapsed_ms 343
+png rc 0 result {'changed': 2, 'finished': True, 'images': 0, 'input': 389103, 'ms': 436, 'output': 1410718, 'skipped': 0, 'warnings': 0} elapsed_ms 488
+ocr rc 0 result {'changed': 2, 'finished': True, 'images': 0, 'input': 1290057, 'ms': 2568, 'output': 1288065, 'skipped': 0, 'warnings': 0} elapsed_ms 2609
+page 1 conf 87 warning False reference 187 new 185 whitespace_ignored_distance 17 headline_match True
+same visible pixels True extracted chars 185
+page 2 conf 83 warning False reference 1001 new 996 whitespace_ignored_distance 313 headline_match False
+same visible pixels True extracted chars 996
+ocr rc 0 result {'changed': 0, 'finished': True, 'images': 0, 'input': 1288065, 'ms': 10, 'output': 0, 'skipped': 2, 'warnings': 0} elapsed_ms 51
+compress rc 0 result {'changed': 2, 'finished': True, 'images': 2, 'input': 1288065, 'ms': 949, 'output': 754570, 'skipped': 0, 'warnings': 0} elapsed_ms 999
+OCR content survives compression True
+original unchanged True
+
+== Additional test using a fresh copy of the later desktop revision ==
+PASS outlined text test arguments
+PASS render page 1
+PASS 2 Tr title is editable
+PASS title visible before click at 370% zoom
+PASS click opens properties
+PASS render page 1
+PASS render page 1
+PASS outlined edit applied
+PASS render page 1
+PASS outlined undo
+PASS render page 1
+PASS outlined redo
+dialog 将在原目录保留 .bak 备份，然后替换原文件。继续吗？
+PASS save outlined title
+PASS render page 1
+PASS reopen preserves stroke, weight, colors and size
+PASS old title absent
+PASS new title found once
+PASS copy new title after reopening
+PASS source unchanged and no warning
+PASS current desktop document and input copy unchanged

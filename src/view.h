@@ -24,11 +24,20 @@ enum class Tool {
     Arrow,
     Ink
 };
+// Map local bookmarks in either direction when traversing page history.
+struct PageTransition {
+    int at = 0;
+    int delta = 0;
+    int moveTo = -1;
+    QSet<int> removed;
+    void apply(QSet<int>& marks, bool forward);
+};
 struct Revision {
     Source src;
     Info info;
     int page = 0;
     quint64 id = 0;
+    PageTransition pages;
 };
 class View : public QAbstractScrollArea {
   public:
@@ -57,6 +66,7 @@ class View : public QAbstractScrollArea {
     QSet<int> bookmarks;
     QList<QRectF> layoutPages;
     std::function<void()> positionChanged;
+    std::function<bool()> beforeSelection;
     std::function<void(const QString&)> notify;
     std::function<void(Tool, int, const QPolygonF&)> gesture;
     std::function<void(double)> zoomed;

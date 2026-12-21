@@ -5,6 +5,35 @@
 #include <QApplication>
 #include <cmath>
 namespace studio {
+void PageTransition::apply(QSet<int>& marks, bool forward) {
+    if (delta == 0 && moveTo < 0)
+        return;
+    QSet<int> result;
+    const auto shift = forward ? delta : -delta;
+    const int from = forward ? at : moveTo, to = forward ? moveTo : at;
+    if (shift < 0)
+        removed.clear();
+    for (int i : std::as_const(marks)) {
+        if (moveTo >= 0) {
+            if (i == from)
+                i = to;
+            else if (i > from && i <= to)
+                --i;
+            else if (i < from && i >= to)
+                ++i;
+        } else if (i >= at) {
+            if (shift < 0 && i < at - shift) {
+                removed.insert(i);
+                continue;
+            }
+            i += shift;
+        }
+        result.insert(i);
+    }
+    if (shift > 0)
+        result.unite(removed);
+    marks = std::move(result);
+}
 View::View(QWidget* parent) : QAbstractScrollArea(parent) {
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus);
@@ -327,6 +356,8 @@ void View::mousePressEvent(QMouseEvent* e) {
         return;
     }
     if (e->button() != Qt::LeftButton || i < 0)
+        return;
+    if (beforeSelection && !beforeSelection())
         return;
     auto f = frames.object(i);
     if (!f)

@@ -1,0 +1,249 @@
+== 0.1.1 baseline launch ==
+Native window found (ms) 986
+Idle working set (MiB) 92.4
+PASS bundled Qt6Core.dll
+PASS bundled Qt6Gui.dll
+PASS bundled Qt6Widgets.dll
+PASS bundled pdfium.dll
+PASS bundled qwindows.dll
+PASS bundled libwinpthread-1.dll
+PASS bundled libstdc++-6.dll
+PASS bundled libgcc_s_seh-1.dll
+PASS native window and normal shutdown
+
+== 0.2.0 staged portable launch ==
+Native window found (ms) 1031
+Idle working set (MiB) 92.6
+PASS bundled Qt6Core.dll
+PASS bundled Qt6Gui.dll
+PASS bundled Qt6Widgets.dll
+PASS bundled pdfium.dll
+PASS bundled qwindows.dll
+PASS bundled libwinpthread-1.dll
+PASS bundled libstdc++-6.dll
+PASS bundled libgcc_s_seh-1.dll
+PASS native window and normal shutdown
+
+== 0.2.0 staged workers ==
+BENCH ocr mixed-scan.pdf chi_sim+eng all input 81262 output 190190 worker_ms 739 wall_ms 1255 peak_MiB 117.4
+PASS two scans, one text page, one empty-page warning
+OCR 1 confidence 91 edits 0 characters 61 CER 0.0
+PASS ground truth matches OCR text after reopening
+PASS original scan and rotation retained
+PASS invisible text present
+PASS source stream and original font resource retained
+OCR 3 confidence 91 edits 0 characters 61 CER 0.0
+PASS ground truth matches OCR text after reopening
+PASS original scan and rotation retained
+PASS invisible text present
+PASS source stream and original font resource retained
+PASS existing text kept once
+BENCH ocr 搜索结果.pdf eng 1-3 input 190190 output 0 worker_ms 8 wall_ms 59 peak_MiB 21.5
+PASS avoid duplicate layer
+BENCH ocr page-number.pdf chi_sim+eng all input 63454 output 115640 worker_ms 373 wall_ms 435 peak_MiB 91.1
+PASS scan beneath isolated page number
+BENCH ocr mixed-scan.pdf chi_sim 1 input 81262 output 133272 worker_ms 392 wall_ms 448 peak_MiB 85.8
+PASS chi_sim and explicit range
+BENCH ocr mixed-scan.pdf eng 1,3 input 81262 output 181154 worker_ms 552 wall_ms 616 peak_MiB 116.2
+PASS eng and explicit range
+PASS error reported: Import the language model first: eng.traineddata
+PASS error reported: Invalid range. Example 1,3-5.
+PASS error reported: No text recognized. Check orientation, clarity and language.
+PASS error reported: Encrypted document is read only.
+PASS error reported: Encrypted, signed or repaired files are read-only.
+BENCH compress photo.pdf 0 all input 5090810 output 1172163 worker_ms 1032 wall_ms 1090 peak_MiB 76.1
+PASS shared JPEG processed once
+PASS outline, searchable text and annotations
+JPEG 0 (1617, 2080) reduction 76.97
+PASS compression previews
+BENCH compress photo.pdf 1 all input 5090810 output 217080 worker_ms 941 wall_ms 1001 peak_MiB 66.0
+PASS shared JPEG processed once
+PASS outline, searchable text and annotations
+JPEG 1 (1057, 1360) reduction 95.74
+PASS compression previews
+BENCH compress photo.pdf 2 all input 5090810 output 45365 worker_ms 822 wall_ms 862 peak_MiB 66.2
+PASS shared JPEG processed once
+PASS outline, searchable text and annotations
+JPEG 2 (684, 880) reduction 99.11
+PASS compression previews
+PASS three effective presets
+BENCH compress quality-2.pdf 0 all input 45365 output 0 worker_ms 2 wall_ms 46 peak_MiB 22.4
+PASS skip larger output
+BENCH compress mixed-scan.pdf 1 all input 81262 output 73203 worker_ms 344 wall_ms 390 peak_MiB 61.3
+PASS lossless scan optimization
+BENCH compress large.pdf 1 all input 39342485 output 7188883 worker_ms 2038 wall_ms 2096 peak_MiB 124.5
+BENCH png mixed-scan.pdf 150 1,3,3 input 81262 output 74280 worker_ms 118 wall_ms 178 peak_MiB 40.2
+PASS deduplicated png export
+BENCH jpg mixed-scan.pdf 150 1,3,3 input 81262 output 111644 worker_ms 77 wall_ms 120 peak_MiB 43.8
+PASS deduplicated jpg export
+
+== 0.2.0 final portable launch ==
+Native window found (ms) 1304
+Idle working set (MiB) 94.8
+PASS bundled Qt6Core.dll
+PASS bundled Qt6Gui.dll
+PASS bundled Qt6Widgets.dll
+PASS bundled pdfium.dll
+PASS bundled qwindows.dll
+PASS bundled libwinpthread-1.dll
+PASS bundled libstdc++-6.dll
+PASS bundled libgcc_s_seh-1.dll
+PASS native window and normal shutdown
+
+== 0.2.0 native engine ==
+source 123109 FIELD NOTES / 08
+
+季度报告 2027
+
+最新结果：增长 25%
+
+Independent vector chart / 001
+PASS source reopen mixed text
+PASS source input unchanged
+PASS deleted
+rotated 123109 Independent vector chart / 001
+
+最新结果：增长 25%
+
+季度报告 2027
+
+FIELD NOTES / 08
+PASS rotated reopen mixed text
+PASS rotated input unchanged
+PASS deleted
+PASS fragment target only, raster underlay, CropBox
+PASS style and position round trip
+PASS corrupt PDF rejected
+PASS wrong password rejected
+PASS overlapping original is rejected
+PASS password open and edit lock
+PASS simulated signature field edit lock
+PASS skew locked
+PASS split source.pdf
+PASS merge source.pdf
+PASS split rotated.pdf
+PASS merge rotated.pdf
+PASS split stroke.pdf
+PASS merge stroke.pdf
+PASS automatic mixed font coverage
+PASS Latin merge and split
+PASS split with line spacing
+PASS reject incompatible merge
+PASS solid stroke parsed
+PASS dashed and invisible text remain protected
+PASS edited title glyph positions preserved
+PASS neighbor glyph positions preserved
+PASS matching fill and outline recolored together
+PASS independent outline color preserved
+PASS outlined drag
+PASS outlined removal
+PASS font Dengb
+PASS font msyh
+PASS font simsun
+PASS font simhei
+PASS font simkai
+PASS font simfang
+PASS font times
+PASS font arial
+PASS font cour
+PASS edit a new document
+PASS new text upright on rotated page
+PASS missing glyph rolls back
+PASS text add + move + scale
+PASS transparent image insert
+PASS image drag and scale
+PASS image removed
+Annotation 9 visible true
+PASS render annotation 0
+Annotation 10 visible true
+PASS render annotation 1
+Annotation 12 visible true
+PASS render annotation 2
+Annotation 1 visible true
+PASS render annotation 3
+Annotation 5 visible true
+PASS render annotation 4
+Annotation 6 visible true
+PASS render annotation 5
+Annotation 15 visible true
+PASS render annotation 6
+Annotation 15 visible true
+PASS render annotation 7
+PASS note update
+PASS note removal
+PASS rotate page
+PASS merge
+PASS extract order
+PASS reorder
+PASS insert/delete page
+PASS new document
+PASS outline, glyph selection, search
+PASS long directory
+PASS safe save long path
+PASS external edit protection
+PASS invalid output preserves input
+PASS safe overwrite with backup
+PASS checkpoint reopen
+PASS render first and last
+PASS full search page 1000
+BENCH long.pdf 475052 1000 open,first,last,search (ms) 9 1 1 17
+PASS render first and last
+BENCH large.pdf 39342485 10 open,first,last,search (ms) 13 13 13 0
+
+== 0.2.0 final workers with separate model package ==
+BENCH ocr mixed-scan.pdf chi_sim+eng all input 81262 output 190193 worker_ms 729 wall_ms 2149 peak_MiB 117.7
+PASS two scans, one text page, one empty-page warning
+OCR 1 confidence 91 edits 0 characters 61 CER 0.0
+PASS ground truth matches OCR text after reopening
+PASS original scan and rotation retained
+PASS invisible text present
+PASS source stream and original font resource retained
+OCR 3 confidence 91 edits 0 characters 61 CER 0.0
+PASS ground truth matches OCR text after reopening
+PASS original scan and rotation retained
+PASS invisible text present
+PASS source stream and original font resource retained
+PASS existing text kept once
+BENCH ocr 搜索结果.pdf eng 1-3 input 190193 output 0 worker_ms 7 wall_ms 59 peak_MiB 22.9
+PASS avoid duplicate layer
+BENCH compress 搜索结果.pdf 1 all input 190193 output 183068 worker_ms 323 wall_ms 379 peak_MiB 66.9
+PASS compression preserves OCR and digital text together
+BENCH ocr chinese-only.pdf eng all input 68767 output 114557 worker_ms 284 wall_ms 356 peak_MiB 82.5
+LANGUAGE MISMATCH confidence 16
+PASS low confidence with nonempty OCR result flagged
+BENCH ocr page-number.pdf chi_sim+eng all input 63454 output 115640 worker_ms 363 wall_ms 414 peak_MiB 93.4
+PASS scan beneath isolated page number
+BENCH ocr mixed-scan.pdf chi_sim 1 input 81262 output 133272 worker_ms 336 wall_ms 396 peak_MiB 85.2
+PASS chi_sim and explicit range
+BENCH ocr mixed-scan.pdf eng 1,3 input 81262 output 181154 worker_ms 445 wall_ms 508 peak_MiB 101.0
+PASS eng and explicit range
+PASS error reported: Import the language model first: eng.traineddata
+PASS error reported: Invalid range. Example 1,3-5.
+PASS error reported: No text recognized. Check orientation, clarity and language.
+PASS error reported: Encrypted document is read only.
+PASS error reported: Encrypted, signed or repaired files are read-only.
+BENCH compress photo.pdf 0 all input 5090810 output 1172163 worker_ms 1036 wall_ms 1104 peak_MiB 73.5
+PASS shared JPEG processed once
+PASS outline, searchable text and annotations
+JPEG 0 (1617, 2080) reduction 76.97
+PASS compression previews
+BENCH compress photo.pdf 1 all input 5090810 output 217080 worker_ms 927 wall_ms 974 peak_MiB 68.3
+PASS shared JPEG processed once
+PASS outline, searchable text and annotations
+JPEG 1 (1057, 1360) reduction 95.74
+PASS compression previews
+BENCH compress photo.pdf 2 all input 5090810 output 45365 worker_ms 780 wall_ms 837 peak_MiB 68.2
+PASS shared JPEG processed once
+PASS outline, searchable text and annotations
+JPEG 2 (684, 880) reduction 99.11
+PASS compression previews
+PASS three effective presets
+BENCH compress quality-2.pdf 0 all input 45365 output 0 worker_ms 2 wall_ms 46 peak_MiB 22.9
+PASS skip larger output
+BENCH compress mixed-scan.pdf 1 all input 81262 output 73203 worker_ms 338 wall_ms 393 peak_MiB 61.6
+PASS lossless scan optimization
+BENCH compress large.pdf 1 all input 39342485 output 7188883 worker_ms 1929 wall_ms 1991 peak_MiB 128.5
+BENCH png mixed-scan.pdf 150 1,3,3 input 81262 output 74280 worker_ms 99 wall_ms 154 peak_MiB 34.1
+PASS deduplicated png export
+BENCH jpg mixed-scan.pdf 150 1,3,3 input 81262 output 111644 worker_ms 85 wall_ms 147 peak_MiB 38.2
+PASS deduplicated jpg export

@@ -1,4 +1,5 @@
 #include "window.h"
+#include "batch.h"
 #include <QtTest/QTest>
 #include <cstdio>
 using namespace studio;
@@ -42,6 +43,7 @@ int main(int argc, char** argv) {
         w.show();
         QTest::qWait(80);
         QString unexpected;
+        bool cancelDraft = false;
         QTimer answer;
         answer.setInterval(40);
         QObject::connect(&answer, &QTimer::timeout, &w, [&] {
@@ -50,7 +52,11 @@ int main(int argc, char** argv) {
                 if (!box || !box->isVisible())
                     continue;
                 qInfo().noquote() << "dialog" << box->text();
-                if (box->standardButtons() & QMessageBox::Yes)
+                if (cancelDraft && box->text().contains("尚未应用") &&
+                    (box->standardButtons() & QMessageBox::Cancel)) {
+                    cancelDraft = false;
+                    box->button(QMessageBox::Cancel)->click();
+                } else if (box->standardButtons() & QMessageBox::Yes)
                     box->button(QMessageBox::Yes)->click();
                 else {
                     unexpected = box->text();
@@ -64,7 +70,176 @@ int main(int argc, char** argv) {
                   "render page " + QString::number(page + 1));
             QTest::qWait(100);
         };
-        if (app.arguments().contains("--stroke")) {
+        if (app.arguments().contains("--batch")) {
+            QTemporaryDir output(QDir::currentPath() + "/队列验证-XXXXXX");
+            ensure(output.isValid(), "batch staging folder");
+            auto models = output.filePath("语言模型");
+            ensure(QDir().mkpath(models), "model directory");
+            for (QString lang : {"chi_sim", "eng"}) {
+                auto filename = "/" + lang + ".traineddata";
+                ensure(QFile::copy(app.arguments().last() + filename, models + filename),
+                       "test language file");
+            }
+            w.settings.setValue("ocr/models", models);
+            w.openFile("mixed-scan.pdf");
+            waitPage(0);
+            w.sections->setCurrentIndex(5);
+            QTest::mouseClick(w.findChild<QPushButton*>("launchOcr"), Qt::LeftButton);
+            auto dialog = w.batch;
+            ensure(dialog && dialog->isVisible(), "launch batch panel");
+            auto button = [&](const char* id) { return dialog->findChild<QPushButton*>(id); };
+            auto click = [&](const char* id) {
+                ensure(button(id) && button(id)->isEnabled(), "enabled " + QString(id));
+                QTest::mouseClick(button(id), Qt::LeftButton);
+            };
+            auto idle = [&] { until([&] { return !dialog->running(); }, "queue finished", 40000); };
+            auto grid = dialog->findChild<QTableWidget*>("tasks");
+            auto operation = dialog->findChild<QComboBox*>("operation");
+            auto range = dialog->findChild<QComboBox*>("taskRange");
+            dialog->findChild<QLineEdit*>("outputFolder")->setText(output.path());
+            auto statusAt = [&](int row) {
+                qInfo().noquote() << grid->item(row, 1)->text() << grid->item(row, 2)->text();
+                return grid->item(row, 1)->text();
+            };
+            const auto missing = output.filePath("待重试.pdf");
+            dialog->enqueue(missing);
+            auto collision = output.filePath("mixed-scan-OCR.pdf");
+            checkpoint(collision, "keep");
+            click("accent");
+            idle();
+            ensure(statusAt(0) == "完成" && statusAt(1) == "失败" && readLocal(collision) == "keep",
+                   "collision and isolated failure");
+            grid->setCurrentCell(0, 0);
+            dialog->findChild<QLineEdit*>("ocrQuery")->setText("中文识别");
+            click("findOcr");
+            ensure(dialog->findChild<QPlainTextEdit*>("ocrText")->textCursor().hasSelection(),
+                   "search recognized text");
+            click("copyOcr");
+            ensure(QApplication::clipboard()->text().contains("Hello World"), "copy OCR text");
+            dialog->grab().save("ocr.png");
+            click("openResult");
+            waitPage(0);
+            w.query->setText("中文识别测试");
+            w.runSearch();
+            until([&] { return w.results->count() == 2; }, "two OCR search hits, including rotation");
+            ensure(w.current()->path.endsWith("-OCR-1.pdf"), "open published copy");
+            w.closeTab(1);
+            waitPage(0);
+            ensure(QFile::copy("mixed-scan.pdf", missing), "restore missing input");
+            click("retry");
+            idle();
+            ensure(statusAt(1) == "完成" && !QFileInfo::exists(output.filePath("mixed-scan-OCR-2.pdf")),
+                   "retry only failed file");
+            click("accent");
+            QTest::qWait(90);
+            click("cancelJobs");
+            idle();
+            ensure(statusAt(0) == "已取消" && statusAt(1) == "已取消" &&
+                       !QFileInfo::exists(output.filePath("mixed-scan-OCR-2.pdf")) &&
+                       QDir(output.path()).entryList({".pdfstudio-*"}, QDir::Dirs | QDir::Hidden).isEmpty(),
+                   "OCR cancellation leaves completed files alone");
+            click("clearQueue");
+            operation->setCurrentIndex(1);
+            dialog->enqueue("photo.pdf");
+            click("preview");
+            idle();
+            auto compressed = output.filePath("photo-compressed.pdf");
+            ensure(statusAt(0) == "已预览" && !QFileInfo::exists(compressed), "preview avoids publishing");
+            dialog->grab().save("compression.png");
+            dialog->enqueue("mixed-scan.pdf");
+            click("accent");
+            idle();
+            ensure(statusAt(0) == "完成" && statusAt(1) == "完成" &&
+                       readLocal(compressed).size() < readLocal("photo.pdf").size() &&
+                       readLocal(output.filePath("mixed-scan-compressed.pdf")).size() <
+                           readLocal("mixed-scan.pdf").size(),
+                   "multiple compressed outputs");
+            click("clearQueue");
+            dialog->enqueue("long.pdf");
+            dialog->enqueue("source.pdf");
+            operation->setCurrentIndex(2);
+            click("accent");
+            QTest::qWait(180);
+            click("cancelJobs");
+            idle();
+            ensure(statusAt(0) == "已取消" && statusAt(1) == "已取消" &&
+                       !QDir(output.filePath("long-PNG")).exists(),
+                   "cancel removes partial work");
+            range->setCurrentIndex(2);
+            dialog->findChild<QLineEdit*>("customRange")->setText("1,3,3");
+            click("retry");
+            idle();
+            ensure(statusAt(0) == "完成" && statusAt(1) == "完成" &&
+                       QDir(output.filePath("source-PNG")).entryList({"*.png"}, QDir::Files).size() == 2,
+                   "batch images, range, repeated pages");
+            ensure(QDir(output.path()).entryList({".pdfstudio-*"}, QDir::Dirs | QDir::Hidden).isEmpty(),
+                   "clean staging");
+            dialog->hide();
+            w.closeTab(0);
+            auto document = output.filePath("拆分.pdf");
+            checkpoint(document, readLocal("rotated.pdf"));
+            w.openFile(document);
+            waitPage(0);
+            auto v = w.ready();
+            auto pick = [&](const QString& phrase) {
+                auto frame = v->visibleFrame(0);
+                for (const auto& item : frame->items)
+                    if (item.text.trimmed() == phrase) {
+                        auto origin = v->layoutPages[0].topLeft() - QPointF(v->horizontalScrollBar()->value(),
+                                                                            v->verticalScrollBar()->value());
+                        auto pt = origin + frame->display.map(item.box.center()) * v->zoom;
+                        QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, pt.toPoint());
+                        ensure(w.inspector->isVisible() && w.content->text().trimmed() == phrase,
+                               "select rotated run");
+                        return;
+                    }
+                throw QString("missing run ") + phrase;
+            };
+            w.sections->setCurrentIndex(2);
+            pick("年度分析，原始文字。");
+            waitPage(0);
+            w.content->setText("保留未应用输入");
+            cancelDraft = true;
+            w.sections->setCurrentIndex(1);
+            ensure(!cancelDraft && w.inspector->isVisible() && w.content->text() == "保留未应用输入" &&
+                       w.sections->currentIndex() == 2 && !v->dirty(),
+                   "cancel tool switch preserves unapplied draft");
+            w.content->setText("年度分析，原始文字。");
+            w.content->setCursorPosition(2);
+            QTimer::singleShot(75, []() {
+                if (auto dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
+                    dlg->accept();
+            });
+            QTest::mouseClick(w.findChild<QPushButton*>("splitRun"), Qt::LeftButton);
+            waitPage(0);
+            ensure(v->dirty() && QFileInfo::exists(v->recovery), "rotated split checkpoint");
+            pick("年度");
+            waitPage(0);
+            QTest::mouseClick(w.findChild<QPushButton*>("joinRun"), Qt::LeftButton);
+            waitPage(0);
+            ensure(v->history.size() == 3, "rejoined as one revision");
+            w.undo(-1);
+            waitPage(0);
+            ensure(v->cursor == 1, "undo join");
+            w.undo(1);
+            waitPage(0);
+            ensure(v->cursor == 2 && w.save(v, false), "redo join and save");
+            v->bookmarks = {1};
+            w.pageAction(PageOp::Blank);
+            waitPage(1);
+            ensure(v->bookmarks == QSet<int>{2}, "insert remaps bookmark");
+            w.undo(-1);
+            waitPage(0);
+            ensure(v->bookmarks == QSet<int>{1} && !v->dirty(), "undo restores bookmark and saved revision");
+            w.thumbs->movePage(1, 0);
+            waitPage(0);
+            ensure(v->bookmarks == QSet<int>{0}, "reorder remaps bookmark");
+            w.undo(-1);
+            waitPage(0);
+            ensure(v->bookmarks == QSet<int>{1}, "undo reorder");
+            w.closeTab(0);
+            ensure(unexpected.isEmpty(), "no unexpected batch dialog");
+        } else if (app.arguments().contains("--stroke")) {
             const auto args = app.arguments();
             ensure(args.size() == 6, "outlined text test arguments");
             const auto source = readLocal(args[3]);

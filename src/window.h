@@ -2,6 +2,7 @@
 #include "view.h"
 #include <QtWidgets>
 namespace studio {
+class BatchDialog;
 class PageList : public QListWidget {
   public:
     std::function<void(int, int)> movePage;
@@ -48,6 +49,8 @@ class Studio : public QMainWindow {
     void message(QString text);
     void warn(QString text);
     void setupUi();
+    BatchDialog* batch = nullptr;
+    void tools(int kind);
     void setTheme(bool value);
     void populateHome();
     void buildInspector();
@@ -71,8 +74,10 @@ class Studio : public QMainWindow {
     void gesture(View* v, Tool t, int page, const QPolygonF& pts);
     void inspectSelection(View* v, bool isMark, bool isNew);
     void applyEdit(bool erase = false);
+    void restructure(bool merge);
     void chooseImage(bool signature);
-    void mutation(View* v, std::function<QByteArray(const Source&)> op, int go = -1);
+    void mutation(View* v, std::function<QByteArray(const Source&)> op, int go = -1, int movedFrom = -1);
+    bool discardDraft();
     void pageAction(PageOp op, int target = 0);
     void extract(bool split);
     void undo(int step);

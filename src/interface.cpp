@@ -1,4 +1,5 @@
 #include "window.h"
+#include "batch.h"
 namespace studio {
 namespace {
 template <class Layout> Layout* line(QWidget* w, int x = 0, int y = 0, int gap = 4) {
@@ -42,6 +43,11 @@ Studio::Studio(QString dataFolder) {
     setTheme(settings.value("dark", false).toBool());
     switchTab();
 }
+void Studio::tools(int kind) {
+    if (!batch)
+        batch = new BatchDialog(this);
+    batch->choose(kind);
+}
 void Studio::setupUi() {
     auto shell = new QWidget;
     setCentralWidget(shell);
@@ -59,7 +65,7 @@ void Studio::setupUi() {
     header->addWidget(label("PDF Studio   ", "brand"));
     sections = new QTabBar;
     for (auto s : {tr2("文件", "File"), tr2("阅读", "Read"), tr2("编辑", "Edit"), tr2("批注", "Annotate"),
-                   tr2("页面", "Pages")})
+                   tr2("页面", "Pages"), tr2("工具", "Tools")})
         sections->addTab(s);
     sections->setDrawBase(false);
     sections->setExpanding(false);
@@ -103,7 +109,7 @@ void Studio::setupUi() {
     f->addStretch();
     button(f, tr2("关于与许可", "About"), [this] {
         QMessageBox::about(
-            this, "PDF Studio 0.1.1",
+            this, "PDF Studio 0.2.0",
             tr2("本地 PDF 阅读与编辑 · MIT\nQt 6.10.3（LGPL v3） · PDFium 8206\n第三方许可与源码说明见随附 "
                 "licenses 目录。\n图像签名不提供证书认证。",
                 "Offline PDF reader and editor · MIT\nQt 6.10.3 (LGPL v3) · PDFium 8206\nSee licenses for "
@@ -146,6 +152,8 @@ void Studio::setupUi() {
     toolButton(e, tr2("文字水印", "Watermark"), Tool::Watermark);
     button(e, tr2("图片签名", "Image signature"), [this] { chooseImage(true); });
     button(e, tr2("删除对象", "Delete object"), [this] { applyEdit(true); });
+    button(e, tr2("拆分文字", "Split text"), [this] { restructure(false); })->setObjectName("splitRun");
+    button(e, tr2("向后合并", "Join next"), [this] { restructure(true); })->setObjectName("joinRun");
     e->addStretch();
     auto a = strip();
     toolButton(a, tr2("选择批注", "Select"), Tool::Pick, "primary");
@@ -174,6 +182,22 @@ void Studio::setupUi() {
     button(p, tr2("逐页拆分", "Split"), [this] { extract(true); });
     button(p, tr2("删除页", "Delete page"), [this] { pageAction(PageOp::Remove); }, "danger");
     p->addStretch();
+    auto utilities = strip();
+    button(
+        utilities, tr2("文字识别 OCR", "Offline OCR"), [this] { tools(0); }, "primary")
+        ->setObjectName("launchOcr");
+    button(utilities, tr2("压缩 PDF", "Compress PDF"), [this] { tools(1); });
+    button(utilities, tr2("导出图片", "Export images"), [this] { tools(2); });
+    button(utilities, tr2("批量队列", "Batch queue"), [this] {
+        if (!batch)
+            tools(0);
+        else {
+            batch->show();
+            batch->raise();
+            batch->activateWindow();
+        }
+    });
+    utilities->addStretch();
     ribbon->setFixedHeight(44);
     auto mid = new QWidget;
     base->addWidget(mid, 1);
@@ -302,8 +326,8 @@ void Studio::setupUi() {
     });
     connect(thumbs->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { thumbnails(); });
     thumbs->movePage = [this](int from, int to) {
-        if (auto v = ready())
-            mutation(v, [=](const Source& s) { return pages(s, {PageOp::Move, from, to}); }, to);
+        if (auto v = ready(); v && discardDraft())
+            mutation(v, [=](const Source& s) { return pages(s, {PageOp::Move, from, to}); }, to, from);
     };
     for (auto list : {outline, favorites})
         connect(list, &QListWidget::itemClicked, this, [this](auto item) {
@@ -434,7 +458,7 @@ void Studio::setTheme(bool value) {
         current()->viewport()->update();
 }
 void Studio::toggleFull() {
-    if (!current())
+    if (!current() || !discardDraft())
         return;
     fullscreen = !fullscreen;
     top->setVisible(!fullscreen);

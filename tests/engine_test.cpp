@@ -127,6 +127,28 @@ int main(int argc, char** argv) {
         require(signedDoc.signedFile && rejects([&] { signedDoc.editable(); }),
                 "simulated signature field edit lock");
         require(!findText(src, "Skewed", 1).reason.isEmpty(), "skew locked");
+        for (QString filename : {"source.pdf", "rotated.pdf", "stroke.pdf"}) {
+            Source initial{read(filename)};
+            QString phrase = filename == "stroke.pdf" ? "年度分析报告" : "年度分析，原始文字。";
+            auto run = findText(initial, phrase);
+            Source two{reshapeText(initial, 0, run.index, 2)};
+            auto left = findText(two, phrase.left(2));
+            require(left.text.trimmed() == phrase.left(2) &&
+                        findText(two, phrase.mid(2)).index == left.index + 1,
+                    "split " + filename);
+            Source one{reshapeText(two, 0, left.index, 0)};
+            require(samePositions(initial, run, one, findText(one, phrase)), "merge " + filename);
+        }
+        auto latin = findText(src, "Original");
+        auto symbol = replace(latin, "Revenue 收入 € 25%");
+        require(findText({change(src, symbol)}, symbol.text).index == latin.index,
+                "automatic mixed font coverage");
+        Source twoLatin{reshapeText(src, 0, latin.index, 4)};
+        require(findText({reshapeText(twoLatin, 0, latin.index, 0)}, "Original").index == latin.index,
+                "Latin merge and split");
+        auto wrapped = reshapeText(src, 0, latin.index, 4, 30);
+        require(qAbs(findText({wrapped}, "inal").m.f - latin.m.f + 30) < .02, "split with line spacing");
+        require(rejects([&] { reshapeText(src, 0, latin.index, 0); }), "reject incompatible merge");
         Source outline{read("stroke.pdf")};
         auto heading = findText(outline, "年度分析报告");
         require(heading.reason.isEmpty() && heading.stroke && qAbs(heading.stroke->width - .71314f) < .0005,

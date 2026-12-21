@@ -1,4 +1,52 @@
 {
+  "qpdf.zip": [
+    "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-mingw64.zip",
+    "D169DAA7986B9DA34E336E6F8BE10B873F65AE39CF280658F16E168230C00F7F"
+  ],
+  "tess.tgz": [
+    "https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/refs/tags/5.5.6",
+    "0344A7F4DEE60CB59AA3898537DB71E704657E7ED5D1AB3D4ABF21F15C8A6CDD"
+  ],
+  "lept.tgz": [
+    "https://codeload.github.com/DanBloomberg/leptonica/tar.gz/refs/tags/1.87.0",
+    "FA2B40C5CAEA96D1BB93A97486262AED8731B69CE25A84A6BF5D25323E33F631"
+  ],
+  "chi_sim.traineddata": [
+    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/chi_sim.traineddata",
+    "A5FCB6F0DB1E1D6D8522F39DB4E848F05984669172E584E8D76B6B3141E1F730"
+  ],
+  "eng.traineddata": [
+    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata",
+    "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2"
+  ],
+  "LICENSE": [
+    "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/LICENSE",
+    "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+  ],
+  "qpdf-LICENSE.txt": [
+    "https://raw.githubusercontent.com/qpdf/qpdf/v12.4.4/LICENSE.txt",
+    "CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30"
+  ],
+  "qpdf-NOTICE.txt": [
+    "https://raw.githubusercontent.com/qpdf/qpdf/v12.4.4/NOTICE.md",
+    "B207F65A9E5491195DED63B2941199B19A4D30148871F2742C88EAE7BFC513A6"
+  ],
+  "openssl-LICENSE.txt": [
+    "https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.3/LICENSE.txt",
+    "7D5450CB2D142651B8AFA315B5F238EFC805DAD827D91BA367D8516BC9D49E7A"
+  ],
+  "jpeg-LICENSE.md": [
+    "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.1.2/LICENSE.md",
+    "2189DC45A8FE96204069F8124CAA53A148DFDC193F50F584C6CA7849A6072872"
+  ],
+  "jpeg-README.ijg": [
+    "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.1.2/README.ijg",
+    "75815E3BF6484201A3C3D17A1BBF10F2E8E3237F84DF10A2357EA896DB2A81D6"
+  ],
+  "zlib-LICENSE.txt": [
+    "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE",
+    "845EFC77857D485D91FB3E0B884AAA929368C717AE8186B66FE1ED2495753243"
+  ],
   "qtbase.7z": [
     "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6103/qt6_6103/qt.qt6.6103.win64_mingw/6.10.3-0-202603310407qtbase-Windows-Windows_11_24H2-Mingw-Windows-Windows_11_24H2-X86_64.7z",
     "5C551318297ED374AC2C40A3E9A8061FFB0414F01346F15304E0CA5C0B8DE08C"

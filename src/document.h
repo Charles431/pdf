@@ -70,6 +70,7 @@ struct TextStroke {
     float width = 0;
     int join = 0;
     int cap = 0;
+    bool operator==(const TextStroke&) const = default;
 };
 struct Object {
     int index = -1, kind = 0;
@@ -94,4 +95,6 @@ struct Change {
     double width = 160;
 };
 QByteArray change(const Source& input, const Change& edit);
+// splitAt == 0 joins the following aligned run. Leading is in local text points.
+QByteArray reshapeText(const Source& input, int page, int index, int splitAt, double leading = 0);
 } // namespace studio

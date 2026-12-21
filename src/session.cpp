@@ -1,4 +1,5 @@
 #include "window.h"
+#include "batch.h"
 namespace studio {
 namespace {
 QString stateKey(const QString& path) {
@@ -55,6 +56,8 @@ void Studio::openFile(QString path, bool recovered) {
                 return;
             }
     }
+    if (!discardDraft())
+        return;
     auto v = new View;
     if (!recovered && path != ":blank")
         v->path = path;
@@ -70,6 +73,7 @@ void Studio::openFile(QString path, bool recovered) {
         if (v == current())
             position();
     };
+    v->beforeSelection = [this] { return discardDraft(); };
     v->notify = [this, v](const QString& e) {
         if (current() == v)
             message(e);
@@ -169,6 +173,11 @@ void Studio::updateTab(View* v) {
 void Studio::switchTab() {
     auto v = current();
     if (previous && previous != v) {
+        if (tabs->indexOf(previous) >= 0 && !discardDraft()) {
+            QSignalBlocker block(tabs);
+            tabs->setCurrentWidget(previous);
+            return;
+        }
         saveProgress(previous);
         previous->trim();
     }
@@ -351,7 +360,7 @@ void Studio::mode(Mode m) {
         v->navigate(v->page);
     }
 }
-void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int go) {
+void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int go, int movedFrom) {
     if (!v || v->busy || !v->count())
         return;
     if (!v->rev().info.readOnly.isEmpty()) {
@@ -370,7 +379,7 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
             checkpoint(recovery, next.bytes);
             return Revision{next, info};
         },
-        [this, v, go](Revision rev, QString err) {
+        [this, v, go, movedFrom](Revision rev, QString err) {
             v->busy = false;
             if (!err.isEmpty()) {
                 warn(err);
@@ -381,6 +390,10 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
             v->history.resize(v->cursor + 1);
             rev.id = ++v->serial;
             rev.page = go < 0 ? v->page : go;
+            rev.pages.at = movedFrom < 0 ? rev.page : movedFrom;
+            rev.pages.delta = int(rev.info.sizes.size()) - v->count();
+            rev.pages.moveTo = movedFrom < 0 ? -1 : go;
+            rev.pages.apply(v->bookmarks, true);
             v->history.append(rev);
             qint64 cost = 0;
             for (const auto& x : std::as_const(v->history))
@@ -406,7 +419,7 @@ void Studio::undo(int step) {
     if (!v)
         return;
     int next = v->cursor + step;
-    if (next < 0 || next >= v->history.size())
+    if (next < 0 || next >= v->history.size() || !discardDraft())
         return;
     v->busy = true;
     v->rev().page = v->page;
@@ -422,6 +435,7 @@ void Studio::undo(int step) {
                 warn(error);
                 return;
             }
+            v->history[qMax(next, v->cursor)].pages.apply(v->bookmarks, next > v->cursor);
             v->showRevision(next, v->history[next].page);
             if (!v->dirty())
                 QFile::remove(v->recovery);
@@ -436,7 +450,7 @@ void Studio::undo(int step) {
 }
 void Studio::pageAction(PageOp op, int target) {
     auto v = ready();
-    if (!v)
+    if (!v || !discardDraft())
         return;
     int at = v->page;
     if (op == PageOp::Remove &&
@@ -586,20 +600,23 @@ bool Studio::save(View* v, bool as) {
     message(tr2("已保存  ", "Saved  ") + dest);
     return true;
 }
+bool Studio::discardDraft() {
+    if (!inspector->isVisible() || (!creating && draftValues == propertyValues()))
+        return true;
+    if (QMessageBox::question(
+            this, "PDF Studio", tr2("放弃属性面板中尚未应用的输入？", "Discard unapplied inspector values?"),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return false;
+    inspector->hide();
+    return true;
+}
 bool Studio::confirm(View* v) {
     if (v->busy) {
         message(tr2("请等待当前操作完成", "Wait for the operation to finish"));
         return false;
     }
-    bool pending = v == current() && inspector->isVisible() && (creating || draftValues != propertyValues());
-    if (pending) {
-        if (QMessageBox::question(
-                this, "PDF Studio",
-                tr2("放弃属性面板中尚未应用的输入？", "Discard unapplied inspector values?"),
-                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
-            return false;
-        inspector->hide();
-    }
+    if (v == current() && !discardDraft())
+        return false;
     if (!v->dirty())
         return true;
     tabs->setCurrentWidget(v);
@@ -620,6 +637,13 @@ void Studio::closeTab(int i) {
     v->deleteLater();
 }
 void Studio::closeEvent(QCloseEvent* e) {
+    if (batch && batch->running()) {
+        batch->show();
+        batch->raise();
+        message(tr2("请等待队列完成或先取消任务。", "Wait for the queue or cancel it before closing."));
+        e->ignore();
+        return;
+    }
     for (int i = 0; i < tabs->count(); ++i)
         if (!confirm(static_cast<View*>(tabs->widget(i)))) {
             e->ignore();
