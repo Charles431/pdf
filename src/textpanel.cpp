@@ -164,7 +164,10 @@ void TextPanel::refresh() {
     feedback->hide();
     if (!e.text.trimmed().isEmpty()) {
         try {
-            layoutData = compose(e.text, e.size, e.mode, e.font, e.leading);
+            auto room = toPage.m11() > .001 && qAbs(toPage.m12()) < .001
+                            ? (view->rev().info.sizes.value(e.page).width() - anchor.x()) / toPage.m11()
+                            : 0.;
+            layoutData = compose(e.text, e.size, e.mode, e.font, e.leading, room);
             valid = true;
         } catch (const QString& err) {
             feedback->setText(err);

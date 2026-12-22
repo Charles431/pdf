@@ -37,7 +37,8 @@ int main(int argc, char** argv) {
     worker().setMaxThreadCount(1);
     int result = 0;
     try {
-        Studio w(folder);
+        const bool crashPair = app.arguments().contains("--crash") || app.arguments().contains("--recover");
+        Studio w(crashPair ? qEnvironmentVariable("STUDIO_TEST_CRASH_DIR", folder + "/crash-pair") : folder);
         // Reproduce the wide fit-to-width layout where the title was locked.
         w.resize(app.arguments().contains("--stroke") ? QSize(2560, 1368) : QSize(1310, 880));
         w.show();
@@ -428,6 +429,25 @@ int main(int argc, char** argv) {
             done();
             ensure(w.save(v, false) && unexpected.isEmpty(), "save second edits");
             w.grab().save("math-final.png");
+            bool previewed = false;
+            QTimer previewCheck;
+            QElapsedTimer timeout;
+            timeout.start();
+            QObject::connect(&previewCheck, &QTimer::timeout, &w, [&] {
+                auto preview = w.findChild<QDialog*>("printWindow");
+                if (!preview)
+                    return;
+                auto image = preview->findChild<QLabel*>("paperPreview");
+                if (image && !image->pixmap().isNull()) {
+                    previewed = preview->grab().save("print-window.png");
+                    preview->reject();
+                } else if (timeout.elapsed() > 10000)
+                    preview->reject();
+            });
+            previewCheck.start(75);
+            w.printPreview();
+            previewCheck.stop();
+            ensure(previewed, "print preview generated without submitting a print job");
             w.closeTab(0);
         } else if (app.arguments().contains("--batch")) {
             QTemporaryDir output(QDir::currentPath() + "/队列验证-XXXXXX");

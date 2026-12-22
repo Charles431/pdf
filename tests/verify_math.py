@@ -36,6 +36,11 @@ def check_columns(image, name):
             region=gray.crop((col*image.width//2,y,(col+1)*image.width//2,y+int(image.height*80/842)))
             assert region.getextrema()[0]<195, (name,row,col)
     print("PASS",name,"16 occupied math regions")
+paste=PdfReader(root/'math-paste.pdf').pages[0]
+comment=paste['/Annots'][0].get_object()
+appearance=comment['/AP']['/N']
+require(abs(appearance['/Resources']['/ExtGState']['/GS']['/ca'] - 155/255)<0.001 and b'/GS gs' in appearance.get_data(),"FreeText opacity is applied")
+require(len(paste['/Resources']['/XObject'])==1 and len(paste['/Annots'])==1,"multiline paste in body and markup")
 check_columns(Image.open(root/'print-300dpi.png'), "PDFium print preview 300dpi")
 if shutil.which("pdftoppm") and shutil.which("pdftotext"):
     subprocess.run(['pdftoppm','-png','-singlefile','-scale-to','2526',root/'formulas.pdf',root/'formula-check'],check=True)

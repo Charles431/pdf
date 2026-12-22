@@ -277,7 +277,7 @@ struct Parser {
         }
         return out;
     }
-    Box atom() {
+    Box atom(bool script = false) {
         Scope safe(depth);
         space();
         require(!peek().isNull());
@@ -338,6 +338,17 @@ struct Parser {
             require(symbols().contains(cmd));
             return symbol(symbols().value(cmd));
         }
+        if (!script && peek().isDigit()) {
+            int start = pos;
+            while (peek().isDigit())
+                ++pos;
+            if (peek() == '.' && pos + 1 < str.size() && str[pos + 1].isDigit()) {
+                ++pos;
+                while (peek().isDigit())
+                    ++pos;
+            }
+            return glyphs(str.mid(start, pos - start), "times", true);
+        }
         if (peek().isLetter() && peek().unicode() < 128) {
             int prev = pos;
             auto word = name();
@@ -355,6 +366,10 @@ struct Parser {
     Box scripted() {
         auto base = atom();
         space();
+        if (take(u"\\limits")) {
+            base.limits = true;
+            space();
+        }
         std::optional<Box> sup, sub;
         while (peek() == '^' || peek() == '_') {
             auto& here = peek() == '^' ? sup : sub;
@@ -364,7 +379,7 @@ struct Parser {
             if (take(u"("))
                 here = group(')');
             else
-                here = atom();
+                here = atom(true);
             require(!here->path.isEmpty());
             space();
         }
@@ -427,19 +442,26 @@ bool bareMath(QString line) {
         return false;
     static const QRegularExpression tex(
         R"(^\s*(?:\\[A-Za-z]+|[a-zA-Z0-9()+*/= ^_{}\[\].-]*\\(?:frac|dfrac|sqrt|int|sum|begin|pi|alpha|beta)\b))");
+    if (text.startsWith("\\\\"))
+        return false;
     if (tex.match(text).hasMatch())
         return true;
     static const QRegularExpression letters(R"([A-Za-z]{2,})");
     static const QRegularExpression chars(R"(^[a-zA-Z0-9πΣα-ωΔ√+\-*/= ^_().{},<>]+$)");
     static const QRegularExpression signal(
         R"([a-zA-Zπ-ω]\s*[\^_]|(?:sqrt|frac)\(|[\^_]\{|\b(?:sum|int)_|[a-zA-Z]\s*=\s*[^=]*[+*/^-])");
+    static const QRegularExpression ratio(
+        R"(^(?:[a-zA-Z]\s*=\s*)?(?:\([a-zA-Z0-9 +*-]+\)|[a-zA-Z])\s*/\s*(?:\([a-zA-Z0-9 +*-]+\)|[a-zA-Z0-9])$)");
+    if (ratio.match(text).hasMatch())
+        return true;
     if (!chars.match(text).hasMatch() || !signal.match(text).hasMatch())
         return false;
     auto words = letters.globalMatch(text);
     while (words.hasNext()) {
         auto word = words.next().captured();
         if (!symbols().contains(word) &&
-            !QStringList{"sqrt", "frac", "sin", "cos", "tan", "log", "ln", "lim", "exp"}.contains(word))
+            !QStringList{"sqrt", "frac", "sin", "cos", "tan", "log", "ln", "lim", "exp", "dx", "dy", "dt"}
+                 .contains(word))
             return false;
     }
     return true;
@@ -451,7 +473,8 @@ QPainterPath Composition::outlines() const {
     p.setFillRule(Qt::WindingFill);
     return p;
 }
-Composition compose(const QString& source, double size, MathMode mode, QString font, double leading) {
+Composition compose(const QString& source, double size, MathMode mode, QString font, double leading,
+                    double available) {
     check(!source.trimmed().isEmpty() && source.size() <= 4096 && size >= .5 && size <= 500 && leading >= 0 &&
               leading <= 1000 && !source.contains(QChar(0)),
           "请输入 1 至 4096 个字符，字号 0.5 至 500。", "Enter 1–4096 characters, size 0.5–500.");
@@ -506,7 +529,26 @@ Composition compose(const QString& source, double size, MathMode mode, QString f
                 i += part.size();
                 continue;
             }
-            append(line, mode == MathMode::Formula || (current.isEmpty() && bareMath(line)));
+            if (mode == MathMode::Auto && line.contains(QRegularExpression(R"(\p{Han})")) &&
+                !line.contains(":\\") && !line.contains("://") && !line.contains(';') &&
+                !line.contains("++")) {
+                // Delimiter-free equations in Chinese. Only convert self-contained strong matches.
+                static const QRegularExpression span(R"([A-Za-z0-9πΣα-ωΔ√+\-*/= ^_().{},<>\\]+)");
+                auto parts = span.globalMatch(line);
+                int offset = 0;
+                while (parts.hasNext()) {
+                    auto part = parts.next();
+                    auto value = part.captured().trimmed();
+                    if (value.isEmpty() || !bareMath(value))
+                        continue;
+                    int start = part.capturedStart() + part.captured().indexOf(value);
+                    append(line.mid(offset, start - offset), false);
+                    append(value, true);
+                    offset = start + value.size();
+                }
+                append(line.mid(offset), false);
+            } else
+                append(line, mode == MathMode::Formula || (current.isEmpty() && bareMath(line)));
             i = end;
             continue;
         }
@@ -515,6 +557,8 @@ Composition compose(const QString& source, double size, MathMode mode, QString f
         int start = i + found.capturedEnd(), stop = text.indexOf(close, start);
         if (open == "$" && (stop < 0 || stop > end || text[stop - 1].isSpace() ||
                             (stop + 1 < text.size() && text[stop + 1] == '$'))) {
+            if ((stop < 0 || stop > end) && bareMath(text.mid(start, end - start)))
+                invalid();
             append(text.mid(i, start - i), false);
             i = start;
             continue;
@@ -537,6 +581,42 @@ Composition compose(const QString& source, double size, MathMode mode, QString f
             newline();
     }
     newline();
+    if (result.rich && available > size * 2 && available < 50000) {
+        // Break prose before the page edge. Keep formulas atomic and remember the
+        // unwrapped source. An oversized formula still goes through the bounds check.
+        QList<QList<Part>> wrapped;
+        const double limit = (available - 2) / size;
+        for (const auto& line : lines) {
+            QList<Part> row;
+            double x = 0;
+            auto piece = [&](const QString& s, bool math, double width) {
+                if (x > 0 && x + width > limit) {
+                    wrapped.append(row);
+                    row.clear();
+                    x = 0;
+                }
+                if (!math && !row.isEmpty() && !row.last().math)
+                    row.last().content += s;
+                else
+                    row.append({s, math});
+                x += width;
+            };
+            for (const auto& part : line) {
+                if (part.math) {
+                    piece(part.content, true, Parser{part.content}.parse().w);
+                    continue;
+                }
+                static const QRegularExpression words(R"([a-zA-Z0-9]+|.)");
+                auto tokens = words.globalMatch(part.content);
+                while (tokens.hasNext()) {
+                    auto s = tokens.next().captured();
+                    piece(s, false, glyphs(s, font).w);
+                }
+            }
+            wrapped.append(row);
+        }
+        lines = std::move(wrapped);
+    }
     double y = 0, lastBelow = 0;
     bool first = true;
     for (const auto& line : lines) {
@@ -620,7 +700,10 @@ bool readComposition(FPDF_PAGEOBJECT obj, Object& out) {
 }
 QString pathStream(const QPainterPath& path, QColor ink) {
     auto number = [](double n) { return QString::number(n, 'f', 4) + ' '; };
-    QString s = "q " + number(ink.redF()) + number(ink.greenF()) + number(ink.blueF()) + "rg\n";
+    // PDFium 8206 installs /GS in the AP resources for nonopaque annotations.
+    // Apply it explicitly inside the appearance, including in external readers.
+    QString s = QString(ink.alpha() < 255 ? "q /GS gs " : "q ") + number(ink.redF()) + number(ink.greenF()) +
+                number(ink.blueF()) + "rg\n";
     for (int i = 0; i < path.elementCount(); ++i) {
         auto pt = path.elementAt(i);
         s += number(pt.x) + number(pt.y);

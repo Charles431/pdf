@@ -85,9 +85,10 @@ QByteArray annotate(const Source& src, int page, const Mark& m, bool erase) {
     } else if (m.type == FPDF_ANNOT_FREETEXT) {
         if (!existing)
             ++n;
-        auto layout = compose(m.note, m.size, m.mode, m.font, m.leading);
         auto view = toDisplay(p.get());
         auto at = view.map(m.anchor);
+        auto layout =
+            compose(m.note, m.size, m.mode, m.font, m.leading, FPDF_GetPageWidthF(p.get()) - at.x());
         auto pageRect = QRectF(0, 0, FPDF_GetPageWidthF(p.get()), FPDF_GetPageHeightF(p.get()));
         auto local = layout.box.translated(at);
         check(pageRect.adjusted(-2, -2, 2, 2).contains(local), "文本框超出页面。", "Text box outside page.");

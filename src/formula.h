@@ -15,7 +15,7 @@ struct Composition {
     QPainterPath outlines() const;
 };
 Composition compose(const QString& text, double size, MathMode mode = MathMode::Auto, QString font = {},
-                    double leading = 0);
+                    double leading = 0, double available = 0);
 QByteArray encodeStyle(const QString& text, const QString& font, double size, QColor color, MathMode mode,
                        double leading);
 bool decodeStyle(QByteArray bytes, Object& o);

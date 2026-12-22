@@ -70,6 +70,7 @@ class Studio : public QMainWindow {
     void refreshSidebar();
     void thumbnails();
     void markPage();
+    void printPreview();
     void runSearch();
     void scan(View* v, int serial, QString word, int start);
     void selectHit(int index);

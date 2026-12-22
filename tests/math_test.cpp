@@ -36,6 +36,14 @@ int main(int argc, char** argv) {
             }
             ensure(caught && !compose(bad, 18, MathMode::Plain).rich, "reject and preserve " + bad);
         }
+        ensure(!compose("已知 x^2+y^2=r^2，求半径。", 16).math.isEmpty(), "undelimited Chinese / ASCII");
+        ensure(!compose(R"(计算 \frac{a}{b}，再求值。)", 16).math.isEmpty(), "undelimited Chinese / LaTeX");
+        ensure(compose("(a+b)/(c+d)", 18).math.boundingRect().height() > 20, "ASCII fraction");
+        ensure(compose(R"($12/34$)", 18).math.boundingRect().height() > 20, "multi-digit fraction");
+        ensure(compose(R"($\sum\limits_{j=1}^{12}j$)", 18).rich, "explicit limits");
+        auto wrapped = compose("这是包含行内公式 $x^2$ 的多行中文测试段落。", 16, MathMode::Auto, {}, 0, 132);
+        ensure(wrapped.runs.size() >= 3 && wrapped.box.width() <= 134,
+               "wrap Chinese prose without splitting math");
         Source page{blank()};
         for (int i = 0; i < examples.size(); ++i) {
             Change e{Op::Insert, 0, -1, examples[i], {}, 18, QColor("#143e52"), {38., 775. - 89 * i}};
@@ -68,6 +76,46 @@ int main(int argc, char** argv) {
         }
         auto print = pdf.render(0, {2480, 3508}, true, true);
         ensure(print.save(dir.filePath("print-300dpi.png")), "300 dpi PDFium print preview");
+        Change move{Op::Transform, 0, items[3].index};
+        move.pos = {12, 2};
+        auto shifted = change({saved}, move);
+        Pdf moved({shifted});
+        auto mp = moved.page(0);
+        auto summary = objects(mp.get());
+        ensure(summary.at(3).composed && qAbs(summary.at(3).m.e - items[3].m.e - 12) < .1,
+               "move formula preserves source");
+        Change group{Op::Insert, 0, -1, examples.join("\n"), {}, 16, QColor("#10364d"), {40, 760}};
+        auto pasted = change({blank()}, group);
+        Pdf answer({pasted});
+        auto answerPage = answer.page(0);
+        auto groupObj = objects(answerPage.get());
+        ensure(groupObj.size() == 1 && groupObj.first().text == group.text &&
+                   pageText(answerPage.get()).contains("求半径"),
+               "eight-line AI paste, one editable body block");
+        Mark answerMark{-1, FPDF_ANNOT_FREETEXT, {}, QColor(28, 120, 114, 155), group.text};
+        answerMark.anchor = {310, 760};
+        answerMark.size = 16;
+        auto withMark = annotate({pasted}, 0, answerMark);
+        checkpoint(dir.filePath("math-paste.pdf"), withMark);
+        Pdf complete({withMark});
+        auto cp = complete.page(0);
+        ensure(marks(cp.get()).first().note == group.text, "eight-line FreeText paste source");
+        auto example = change(
+            {saved}, {Op::Insert, 0, -1, "正文 / 可编辑公式", "Dengb", 13, QColor("#143e52"), {38, 810}});
+        example = change(
+            {example}, {Op::Insert, 0, -1, "批注 / FreeText", "Dengb", 13, QColor("#8a3521"), {313, 810}});
+        example =
+            change({example},
+                   {Op::Insert, 0, -1, "PDF Studio / 0.3.0", "arialbd", 10, QColor("#577386"), {38, 58}});
+        example = change({example}, {Op::Insert,
+                                     0,
+                                     -1,
+                                     "左列选“编辑原文”，右列用“选择批注”。",
+                                     "Deng",
+                                     11,
+                                     QColor("#577386"),
+                                     {313, 58}});
+        checkpoint(dir.filePath("editable-examples.pdf"), example);
         auto old = items[1];
         Change update{Op::Replace, 0, old.index, "更新 $\\frac{1}{n}$ 内容", {}, 21, Qt::blue, {64, 680}};
         auto changed = change({saved}, update);

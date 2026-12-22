@@ -93,6 +93,7 @@ void Studio::setupUi() {
     button(f, tr2("打开 PDF", "Open PDF"), [this] { openFile(); }, "primary");
     button(f, tr2("新建空白文档", "New blank PDF"), [this] { openFile(":blank"); });
     button(f, tr2("另存为…", "Save as…"), [this] { save(ready(), true); });
+    button(f, tr2("打印预览", "Print preview"), [this] { printPreview(); })->setToolTip("Ctrl+P");
     button(f, tr2("最近打开", "Recent"), [this] {
         QMenu menu(this);
         for (auto path : settings.value("recent").toStringList())
@@ -362,6 +363,7 @@ void Studio::setupUi() {
         setTool(i == 2 ? Tool::Edit : i == 3 ? Tool::Pick : Tool::Read);
     });
     auto key = [this](QKeySequence k, auto fn) { new QShortcut(k, this, fn); };
+    key(QKeySequence::Print, [this] { printPreview(); });
     key(QKeySequence::Open, [this] { openFile(); });
     key(QKeySequence::New, [this] { openFile(":blank"); });
     key(QKeySequence::Save, [this] { save(ready(), false); });

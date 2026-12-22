@@ -428,8 +428,14 @@ QByteArray change(const Source& input, const Change& e) {
     auto m = old.m;
     auto stroke = old.stroke;
     Composition layout;
-    if (e.op == Op::Replace || e.op == Op::Insert)
-        layout = compose(e.text, e.size, e.mode, e.font, e.leading);
+    if (e.op == Op::Replace || e.op == Op::Insert) {
+        auto unit = adding ? upright(1, 1) : m;
+        auto horizontal = transform.map(QPointF(unit.a, unit.b)) - transform.map(QPointF());
+        auto width = horizontal.x() > .001 && qAbs(horizontal.y()) < .001
+                         ? (pts.width() - transform.map(e.pos).x()) / horizontal.x()
+                         : 0.;
+        layout = compose(e.text, e.size, e.mode, e.font, e.leading, width);
+    }
     if (e.op == Op::Remove)
         remove();
     else if (e.op == Op::Transform) {

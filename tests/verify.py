@@ -24,8 +24,12 @@ def invoke(exe,args=(),expected=0):
     print('Wall %.3f s, peak sampled working set %.1f MiB'% (time.monotonic()-start,peak/1048576))
 os.environ.update(QT_FORCE_STDERR_LOGGING='1',QT_QPA_PLATFORM='offscreen')
 invoke('engine_test')
-invoke('ui_test',['--crash'],27)
-invoke('ui_test',['--recover'])
+from tempfile import TemporaryDirectory
+with TemporaryDirectory(prefix="crash-",dir=build) as tmp:
+    os.environ["STUDIO_TEST_CRASH_DIR"]=tmp
+    invoke('ui_test',['--crash'],27)
+    invoke('ui_test',['--recover'])
+    del os.environ["STUDIO_TEST_CRASH_DIR"]
 os.environ['QT_SCALE_FACTOR']='1.5'
 invoke('ui_test',['--english'])
 os.environ['QT_SCALE_FACTOR']='1'
