@@ -86,6 +86,8 @@ void View::trim(bool retain) {
 }
 void View::showRevision(int pos, int go, bool reset) {
     bool keep = cursor >= 0 && !reset && rev().info.sizes == history[pos].info.sizes;
+    if (!keep)
+        guides.clear();
     trim(keep);
     cursor = pos;
     page = qBound(0, go, count() - 1);
@@ -179,6 +181,7 @@ void View::reflow(bool anchor) {
     if (anchor)
         verticalScrollBar()->setValue(int(layoutPages[page].top() - 18 + delta * zoom));
     arranging = false;
+    syncRuler();
     if (layoutChanged)
         layoutChanged();
     viewport()->update();
@@ -195,6 +198,7 @@ void View::navigate(int i, double y) {
     verticalScrollBar()->setValue(
         qRound(layoutPages[i].top() + y * zoom - (y > 0 ? viewport()->height() * .25 : 18)));
     arranging = false;
+    syncRuler();
     if (layoutChanged)
         layoutChanged();
     viewport()->update();
@@ -202,6 +206,7 @@ void View::navigate(int i, double y) {
         positionChanged();
 }
 void View::scrollContentsBy(int, int) {
+    syncRuler();
     viewport()->update();
     if (arranging || !count() || mode == Mode::Single)
         return;
@@ -219,6 +224,7 @@ void View::scrollContentsBy(int, int) {
 }
 void View::resizeEvent(QResizeEvent* e) {
     QAbstractScrollArea::resizeEvent(e);
+    syncRuler();
     reflow();
 }
 void View::request(int i) {
@@ -338,6 +344,7 @@ void View::paintEvent(QPaintEvent*) {
                     painter.drawRect(box);
             }
         }
+        drawGuides(painter, i);
         painter.restore();
     }
 }
@@ -430,7 +437,7 @@ void View::mousePressEvent(QMouseEvent* e) {
     clickPoint = pos;
     if (positionChanged)
         positionChanged();
-    auto pt = local(pos, i);
+    auto pt = snap(local(pos, i), i, e->modifiers());
     track.append(pt);
     dragging = true;
     auto containsPoint = [pt, f](QRectF box) {
@@ -479,6 +486,9 @@ void View::mousePressEvent(QMouseEvent* e) {
     viewport()->update();
 }
 void View::mouseMoveEvent(QMouseEvent* e) {
+    pointerX = e->position().x();
+    if (ruler && !ruler->isHidden())
+        ruler->update();
     if (panning) {
         auto d = e->position() - last;
         last = e->position();
@@ -488,7 +498,7 @@ void View::mouseMoveEvent(QMouseEvent* e) {
     }
     if (!dragging || selectionPage < 0)
         return;
-    auto point = local(e->position(), selectionPage);
+    auto point = snap(local(e->position(), selectionPage), selectionPage, e->modifiers(), true);
     if (tool == Tool::Read) {
         selectTo(point);
         return;
@@ -531,7 +541,7 @@ void View::mouseReleaseEvent(QMouseEvent* e) {
     auto f = frames.object(selectionPage);
     if (!f)
         return;
-    auto pt = local(e->position(), selectionPage);
+    auto pt = snap(local(e->position(), selectionPage), selectionPage, e->modifiers(), true);
     if (tool == Tool::Read) {
         if (QLineF(pt, track.first()).length() * zoom > 2)
             selectTo(pt);

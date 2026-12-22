@@ -59,6 +59,7 @@ void Studio::openFile(QString path, bool recovered) {
     if (!discardDraft())
         return;
     auto v = new View;
+    v->setRuler(settings.value("ruler", true).toBool());
     if (!recovered && path != ":blank")
         v->path = path;
     v->recovery = recovered ? path : recoveryDir + "/" + QUuid::createUuid().toString(QUuid::Id128) + ".pdf";

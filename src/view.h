@@ -92,6 +92,16 @@ class View : public QAbstractScrollArea {
     QColor draftColor;
     std::function<void()> layoutChanged;
     void paintInteraction(QPainter& painter) const;
+    friend class HorizontalRuler;
+    QWidget* ruler = nullptr;
+    QHash<int, QList<double>> guides;
+    double pointerX = -1;
+    QPointF guideCursor{-1, -1};
+    void setRuler(bool show);
+    void syncRuler();
+    QList<QRectF> rulerSpans() const;
+    QPointF snap(QPointF pt, int page, Qt::KeyboardModifiers mods, bool movingObject = false) const;
+    void drawGuides(QPainter& painter, int page) const;
 
   protected:
     void paintEvent(QPaintEvent*) override;

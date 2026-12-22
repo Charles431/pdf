@@ -70,7 +70,47 @@ int main(int argc, char** argv) {
                   "render page " + QString::number(page + 1));
             QTest::qWait(100);
         };
-        if (app.arguments().contains("--pictures")) {
+        if (app.arguments().contains("--ruler")) {
+            w.openFile("rotated.pdf");
+            waitPage(0);
+            auto v = w.ready();
+            auto hash = digest(v->rev().src.bytes);
+            auto ruler = v->ruler;
+            ensure(ruler && ruler->isVisible() && v->rulerSpans().size() == 1, "ruler shown on rotated page");
+            auto button = w.findChild<QPushButton*>("toggleRuler");
+            QTest::mouseClick(button, Qt::LeftButton);
+            ensure(ruler->isHidden(), "hide ruler");
+            QTest::mouseClick(button, Qt::LeftButton);
+            waitPage(0);
+            auto point = v->layoutPages[0].topLeft() + QPointF(180, 143) * v->zoom;
+            auto to = ruler->mapFromGlobal(v->viewport()->mapToGlobal(point.toPoint()));
+            QTest::mousePress(ruler, Qt::LeftButton, Qt::NoModifier, QPoint(86, 12));
+            QTest::mouseMove(ruler, to, 10);
+            QTest::mouseRelease(ruler, Qt::LeftButton, Qt::NoModifier, to);
+            ensure(v->guides.value(0).size() == 1 && qAbs(v->guides[0].first() - 143) < 1,
+                   "drag horizontal guide");
+            w.setTool(Tool::Text);
+            QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, point.toPoint() + QPoint(0, 3));
+            ensure(w.editor && qAbs(w.editor->anchor.y() - v->guides[0].first()) < .05, "snap text baseline");
+            w.setTool(Tool::Read);
+            w.changeZoom(2);
+            waitPage(0);
+            v->horizontalScrollBar()->setValue(135);
+            ensure(qAbs(v->rulerSpans()[0].width() - v->rev().info.sizes[0].width() * v->zoom) < .1 &&
+                       qAbs(v->rulerSpans()[0].left() - (v->layoutPages[0].left() - 135)) < 1,
+                   "zoom and horizontal scroll");
+            QTest::mouseMove(v->viewport(), QPoint(220, 145), 10);
+            QTest::qWait(50);
+            ensure(qAbs(v->pointerX - 220) < 1, "pointer marker");
+            w.grab().save("ruler.png");
+            w.mode(Mode::Facing);
+            waitPage(0);
+            ensure(v->rulerSpans().size() == 2, "paired page boundaries");
+            QTest::mouseClick(ruler, Qt::RightButton, Qt::NoModifier, QPoint(80, 10));
+            ensure(v->guides.isEmpty() && !v->dirty() && digest(v->rev().src.bytes) == hash,
+                   "guides never touch PDF");
+            w.closeTab(0);
+        } else if (app.arguments().contains("--pictures")) {
             auto path = folder + "/paste-picture.pdf";
             QDir().mkpath(folder);
             checkpoint(path, readLocal("source.pdf"));

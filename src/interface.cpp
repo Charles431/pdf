@@ -132,6 +132,18 @@ void Studio::setupUi() {
             v->reflow();
         }
     });
+    auto rulerButton = button(
+        r, tr2("标尺", "Ruler"),
+        [this] {
+            bool enabled = !settings.value("ruler", true).toBool();
+            settings.setValue("ruler", enabled);
+            for (int i = 0; i < tabs->count(); ++i)
+                static_cast<View*>(tabs->widget(i))->setRuler(enabled);
+        },
+        "toggleRuler");
+    rulerButton->setCheckable(true);
+    rulerButton->setChecked(settings.value("ruler", true).toBool());
+    rulerButton->setToolTip(tr2("显示或隐藏毫米标尺及参考线", "Show or hide ruler and guides"));
     button(r, tr2("查找", "Find"), [this] {
         showSide = true;
         sidebar->show();
@@ -445,7 +457,7 @@ void Studio::setTheme(bool value) {
         QLabel#brand {font-size:16px;font-weight:700;} QLabel#hero{font-size:30px;font-weight:700;}
         QLabel#title {font-size:15px;font-weight:600;} QLabel#sub{color:%5;}
         QPushButton {border:1px solid transparent; padding:6px 10px; border-radius:5px; background:transparent;}
-        QPushButton:hover,QPushButton#primary,QTabBar::tab:selected {color:%7; background:%6;}
+        QPushButton:hover,QPushButton:checked,QPushButton#primary,QTabBar::tab:selected {color:%7; background:%6;}
         QPushButton:pressed,QPushButton#primary:hover {border:1px solid %7;}
         QPushButton#accent{background:#007c72;color:white;padding:7px 17px;font-weight:600;}
         QPushButton#accent:hover{background:#00665e;} QPushButton#danger{color:#e05252;}
