@@ -53,6 +53,7 @@ void View::stopInteraction() {
     ++interactionId;
     moving = false;
     replacing = false;
+    draftInk = {};
     dragDelta = {};
     layer = {};
     viewport()->update();
@@ -74,7 +75,8 @@ void View::trim(bool retain) {
             }
             prior.insert(i, new QImage(image), image.sizeInBytes() / 1024 + 1);
         }
-    stopInteraction();
+    if (!replacing)
+        stopInteraction();
     cancelled->store(true);
     cancelled = std::make_shared<std::atomic_bool>(false);
     ++epoch;
@@ -177,6 +179,8 @@ void View::reflow(bool anchor) {
     if (anchor)
         verticalScrollBar()->setValue(int(layoutPages[page].top() - 18 + delta * zoom));
     arranging = false;
+    if (layoutChanged)
+        layoutChanged();
     viewport()->update();
     if (positionChanged)
         positionChanged();
@@ -191,6 +195,8 @@ void View::navigate(int i, double y) {
     verticalScrollBar()->setValue(
         qRound(layoutPages[i].top() + y * zoom - (y > 0 ? viewport()->height() * .25 : 18)));
     arranging = false;
+    if (layoutChanged)
+        layoutChanged();
     viewport()->update();
     if (positionChanged)
         positionChanged();
@@ -297,8 +303,11 @@ void View::paintEvent(QPaintEvent*) {
         painter.translate(rect.topLeft());
         painter.scale(zoom, zoom);
         painter.setRenderHint(QPainter::Antialiasing);
-        if (i == selectionPage)
+        if (i == selectionPage) {
             paintInteraction(painter);
+            if (replacing && !draftInk.isEmpty())
+                painter.fillPath(draftInk, draftColor);
+        }
         for (int j = 0; j < hits.size(); ++j)
             if (hits[j].page == i)
                 for (auto r : hits[j].rects)
@@ -306,13 +315,14 @@ void View::paintEvent(QPaintEvent*) {
         painter.setPen(QPen(QColor(15, 153, 153, 110), 1 / zoom, Qt::DotLine));
         if (tool == Tool::Edit)
             for (auto& o : f->items)
-                if (o.kind == FPDF_PAGEOBJ_TEXT)
+                if (o.kind == FPDF_PAGEOBJ_TEXT &&
+                    !(replacing && i == selectionPage && o.index == selected.index))
                     painter.drawRect(f->display.mapRect(o.box));
         if (i == selectionPage) {
             for (auto r : highlights)
                 painter.fillRect(r, QColor(61, 134, 255, 85));
             painter.setPen(QPen(QColor("#008b80"), 1.6 / zoom));
-            if (selected.index >= 0 || marked.index >= 0) {
+            if (!replacing && (selected.index >= 0 || marked.index >= 0)) {
                 auto r = f->display.mapRect(selected.index >= 0 ? selected.box : marked.box);
                 if (moving)
                     r.translate(dragDelta);
@@ -409,6 +419,7 @@ void View::mousePressEvent(QMouseEvent* e) {
     setFocus();
     clearSelection();
     selectionPage = page = i;
+    clickPoint = pos;
     if (positionChanged)
         positionChanged();
     auto pt = local(pos, i);

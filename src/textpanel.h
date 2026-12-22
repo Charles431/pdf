@@ -11,7 +11,9 @@ class TextPanel : public QFrame {
     QComboBox *family, *mode;
     QDoubleSpinBox *points, *leading;
     QPushButton *accept, *ink, *remove;
-    QLabel *feedback, *preview;
+    QLabel* feedback;
+    QTransform toPage;
+    bool sourceMode = false;
     QColor color;
     Change value() const;
     bool modified() const;

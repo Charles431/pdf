@@ -298,24 +298,15 @@ void Studio::gesture(View* v, Tool t, int page, const QPolygonF& pts) {
 void Studio::inspectSelection(View* v, bool isMark, bool isNew) {
     editMark = isMark;
     creating = isNew;
-    bool image = !isMark && (draft.op == Op::Image || v->selected.kind == FPDF_PAGEOBJ_IMAGE);
-    bool text = !isMark && !image;
-    title->setText(isMark  ? tr2("批注属性", "Annotation")
-                   : image ? tr2("图片属性", "Image")
-                   : isNew ? tr2("新增文字", "New text")
-                           : tr2("编辑原文", "Edit text"));
-    details->setText(isMark  ? tr2("可写入批注内容", "Edit annotation contents")
-                     : image ? (v->tool == Tool::Signature ? tr2("仅为图片签名，不含数字证书。",
-                                                                 "Visual signature only. No certificate.")
-                                                           : tr2("按比例缩放", "Proportional scaling"))
-                     : isNew ? tr2("单行文本 · 当前页", "Single line · current page")
-                             : tr2("原字体  ", "Original font  ") + v->selected.font);
-    if (text && !isNew && v->selected.stroke)
-        details->setText(details->text() + tr2("\n保留原描边 · %1 pt", "\nOriginal stroke · %1 pt")
-                                               .arg(v->selected.stroke->width, 0, 'f', 3));
-    form->setRowVisible(content, !image);
-    form->setRowVisible(fonts, text);
-    form->setRowVisible(sizeField, text);
+    bool image = !isMark;
+    title->setText(isMark ? tr2("批注属性", "Annotation") : tr2("图片属性", "Image"));
+    details->setText(isMark ? tr2("编辑批注内容、颜色和透明度", "Edit contents, color and opacity")
+                     : v->tool == Tool::Signature
+                         ? tr2("仅为图片签名，不含数字证书。", "Visual signature only.")
+                         : tr2("等比例缩放", "Proportional scaling"));
+    form->setRowVisible(content, isMark);
+    form->setRowVisible(fonts, false);
+    form->setRowVisible(sizeField, false);
     form->setRowVisible(xField, !isMark);
     form->setRowVisible(yField, !isMark);
     form->setRowVisible(scaleField, image);
@@ -332,13 +323,8 @@ void Studio::inspectSelection(View* v, bool isMark, bool isNew) {
     inkColor->setStyleSheet("border:2px solid " + color.name());
     alpha->setValue(qRound(color.alphaF() * 100));
     del->setVisible(!creating);
-    hint->setText(isMark
-                      ? tr2("修改后点击应用。", "Apply to commit changes.")
-                      : tr2("坐标基于原始 PDF，Y 轴向上。", "PDF coordinates use an upward Y axis.") +
-                            (image ? QString()
-                                   : tr2("\n按对象编辑，不自动重排。缺字时自动匹配本机字体，字宽可能变化。",
-                                         "\nSingle object only. Font substitution may change spacing. No "
-                                         "paragraph reflow.")));
+    hint->setText(isMark ? tr2("修改后点击应用。", "Apply to commit changes.")
+                         : tr2("位置为图片左下角。X 向右，Y 向上。", "Lower-left corner. X right, Y up."));
     draftValues = propertyValues();
     auto area = QRect(v->viewport()->mapTo(this, QPoint()), v->viewport()->size()).adjusted(6, 6, -6, -6);
     auto frame = v->visibleFrame(draft.page);
@@ -433,16 +419,7 @@ void Studio::applyEdit(bool erase) {
         e.pos -= draft.pos;
         e.scale = scaleField->value() / 100.;
     } else {
-        e.text = content->text();
-        e.font = fonts->currentData().toString();
-        e.size = sizeField->value();
-        if (qAbs(e.size - draft.size) < .0051)
-            e.size = draft.size;
-        e.color = tint;
-        if (e.text.isEmpty()) {
-            warn(tr2("删除整段请点击“删除所选对象”。", "Use Delete selection to remove the text object."));
-            return;
-        }
+        return;
     }
     mutation(v, [e](const Source& s) { return change(s, e); });
 }

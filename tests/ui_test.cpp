@@ -18,7 +18,7 @@ template <class F> void until(F fn, QString what, int timeout = 15000) {
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     english = app.arguments().contains("--english");
-    for (auto file : {"msyh.ttc", "msyhbd.ttc", "segoeui.ttf"})
+    for (auto file : {"msyh.ttc", "msyhbd.ttc", "segoeui.ttf", "arial.ttf", "Deng.ttf", "simsun.ttc"})
         QFontDatabase::addApplicationFont(qEnvironmentVariable("WINDIR") + "/Fonts/" + file);
     app.setOrganizationName("StudioTest");
     app.setApplicationName("StudioTest");
@@ -214,10 +214,33 @@ int main(int argc, char** argv) {
                 ensure(!w.editor && unexpected.isEmpty(), "apply checked revision");
             };
             pick(Tool::Edit, {90, 599});
+            until([&] { return !v->layer.underlay.isNull(); }, "original text isolated");
+            auto input = w.editor->input;
+            ensure(input->parentWidget() == v->viewport() && !w.editor->sourceMode && input->hasFocus(),
+                   "canvas focus");
+            qInfo() << "canvas input" << input->geometry() << input->font().pixelSize()
+                    << input->textCursor().position();
+            w.grab().save("initial.png");
+            ensure(input->textCursor().position() > 0 &&
+                       input->textCursor().position() < input->toPlainText().size(),
+                   "click positions insertion point");
+            QTest::mouseClick(input->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(1, 12));
+            ensure(input->textCursor().position() == 0, "mouse moves caret");
+            QTest::keyClick(input, Qt::Key_Delete);
+            ensure(input->toPlainText() == "riginal 2026", "Delete acts inside canvas");
+            QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
+            QInputMethodEvent preedit("zhong", {});
+            QApplication::sendEvent(input, &preedit);
+            QInputMethodEvent ime;
+            ime.setCommitString("中文测试");
+            QApplication::sendEvent(input, &ime);
+            ensure(input->toPlainText() == "中文测试", "IME preedit and Chinese commit event");
+            w.grab().save("canvas-ime.png");
             paste("$$\\frac{x}$$");
             ensure(!w.editor->valid && w.editor->feedback->isVisible() && !v->dirty(),
                    "invalid syntax retained");
             paste(R"(方程 \(x^2=9\))");
+            QTest::qWait(80);
             w.grab().save("math-live.png");
             done();
             pick(Tool::Text, {55, 476});

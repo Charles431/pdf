@@ -369,6 +369,10 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
     }
     v->busy = true;
     v->rev().page = v->page;
+    if (editor && editor->view == v) {
+        editor->setEnabled(false);
+        editor->input->setReadOnly(true);
+    }
     message(tr2("正在校验修改…", "Validating changes…"));
     job(
         v,
@@ -382,7 +386,12 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
         [this, v, go, movedFrom](Revision rev, QString err) {
             v->busy = false;
             if (!err.isEmpty()) {
-                v->stopInteraction();
+                if (v->moving)
+                    v->stopInteraction();
+                if (editor && editor->view == v) {
+                    editor->setEnabled(true);
+                    editor->input->setReadOnly(false);
+                }
                 warn(err);
                 if (v == current())
                     message(tr2("未应用修改", "Changes not applied"));
@@ -402,6 +411,7 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
             while (v->history.size() > 2 && (v->history.size() > 25 || cost > 160 * 1024 * 1024)) {
                 cost -= v->history.first().src.bytes.size();
                 v->history.removeFirst();
+                --v->cursor;
             }
             v->showRevision(v->history.size() - 1, rev.page, go >= 0);
             updateTab(v);

@@ -3,6 +3,7 @@
 #include <QAbstractScrollArea>
 #include <QCache>
 #include <QSet>
+#include <QPainterPath>
 #include <QLockFile>
 #include <functional>
 namespace studio {
@@ -85,6 +86,10 @@ class View : public QAbstractScrollArea {
     bool replacing = false;
     QPointF dragDelta;
     int patches = 0;
+    QPointF clickPoint;
+    QPainterPath draftInk;
+    QColor draftColor;
+    std::function<void()> layoutChanged;
     void paintInteraction(QPainter& painter) const;
 
   protected:
