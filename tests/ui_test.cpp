@@ -70,7 +70,96 @@ int main(int argc, char** argv) {
                   "render page " + QString::number(page + 1));
             QTest::qWait(100);
         };
-        if (app.arguments().contains("--drag")) {
+        if (app.arguments().contains("--pictures")) {
+            auto path = folder + "/paste-picture.pdf";
+            QDir().mkpath(folder);
+            checkpoint(path, readLocal("source.pdf"));
+            w.openFile(path);
+            waitPage(0);
+            auto v = w.ready();
+            auto cb = QApplication::clipboard();
+            auto at = [&](QPointF p) {
+                return (v->layoutPages[0].topLeft() + v->visibleFrame(0)->display.map(p) * v->zoom -
+                        QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value()))
+                    .toPoint();
+            };
+            auto button = w.findChild<QPushButton*>("insertPicture");
+            ensure(button && button->menu()->actions().size() == 2, "two image actions");
+            cb->clear();
+            QTest::keyClick(v, Qt::Key_V, Qt::ControlModifier);
+            ensure(!v->dirty() && !v->busy, "empty clipboard safe");
+            QImage image(320, 180, QImage::Format_ARGB32);
+            image.fill(Qt::transparent);
+            image.setDevicePixelRatio(2);
+            {
+                QPainter paint(&image);
+                paint.setBrush(QColor("#bd2945"));
+                paint.setPen(Qt::NoPen);
+                paint.drawEllipse(25, 10, 108, 72);
+            }
+            auto orig = v->visibleFrame(0)->pixels;
+            cb->setImage(image);
+            QTest::keyClick(v, Qt::Key_V, Qt::ControlModifier);
+            waitPage(0);
+            auto obj = v->visibleFrame(0)->items.last();
+            ensure(obj.kind == FPDF_PAGEOBJ_IMAGE && qAbs(obj.box.width() - 120) < .1 &&
+                       qAbs(obj.box.width() / obj.box.height() - 320. / 180) < .02,
+                   "high DPI and aspect ratio");
+            auto raster = v->visibleFrame(0)->pixels;
+            auto corner = at(obj.box.topLeft() + QPointF(3, 3)) - v->layoutPages[0].topLeft().toPoint();
+            ensure(orig != raster && orig.pixelColor(corner) == raster.pixelColor(corner),
+                   "transparent PNG corner preserved");
+            auto from = at(obj.box.center());
+            QTest::mousePress(v->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+            QTest::mouseMove(v->viewport(), from + QPoint(48, 30), 40);
+            QTest::mouseRelease(v->viewport(), Qt::LeftButton, Qt::NoModifier, from + QPoint(48, 30));
+            waitPage(0);
+            auto next = v->visibleFrame(0)->items.last();
+            ensure(next.box.left() > obj.box.left() + 10, "move pasted image");
+            auto selectImage = [&] {
+                QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier,
+                                  at(v->visibleFrame(0)->items.last().box.center()));
+                ensure(w.inspector->isVisible() && v->selected.kind == FPDF_PAGEOBJ_IMAGE, "image controls");
+            };
+            selectImage();
+            w.scaleField->setValue(75);
+            QTest::mouseClick(w.apply, Qt::LeftButton);
+            waitPage(0);
+            ensure(qAbs(v->visibleFrame(0)->items.last().box.width() - 90) < .05, "proportional resize");
+            selectImage();
+            QTest::mouseClick(w.del, Qt::LeftButton);
+            waitPage(0);
+            ensure(v->visibleFrame(0)->items.last().kind == FPDF_PAGEOBJ_TEXT, "delete image");
+            w.undo(-1);
+            waitPage(0);
+            w.undo(1);
+            waitPage(0);
+            ensure(v->cursor == 4, "redo image deletion");
+            w.undo(-1);
+            waitPage(0);
+            QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, at({90, 599}));
+            ensure(w.editor, "text selected");
+            auto mime = new QMimeData;
+            mime->setText("文本优先");
+            mime->setImageData(image);
+            cb->setMimeData(mime);
+            auto input = w.editor->input;
+            input->selectAll();
+            QTest::keyClick(input, Qt::Key_V, Qt::ControlModifier);
+            ensure(input->toPlainText() == "文本优先" && !v->busy, "text wins when both formats available");
+            cb->setImage(image);
+            QTest::keyClick(input, Qt::Key_V, Qt::ControlModifier);
+            ensure(input->toPlainText() == "文本优先" && !v->busy, "pending input retained");
+            QTest::mouseClick(w.editor->accept, Qt::LeftButton);
+            waitPage(0);
+            ensure(w.save(v, false) && unexpected.isEmpty(), "image and text saved");
+            w.closeTab(0);
+            w.openFile(path);
+            waitPage(0);
+            v = w.ready();
+            ensure(v->visibleFrame(0)->items.last().kind == FPDF_PAGEOBJ_IMAGE, "image reopened");
+            w.closeTab(0);
+        } else if (app.arguments().contains("--drag")) {
             auto path = folder + "/drag.pdf";
             QDir().mkpath(folder);
             checkpoint(path, readLocal("layers.pdf"));

@@ -155,12 +155,84 @@ void Studio::chooseImage(bool signature) {
         warn(tr2("图片无法读取或超过 2400 万像素。", "Invalid image or over 24 megapixels."));
         return;
     }
-    pendingImage = image.read();
-    if (pendingImage.isNull()) {
+    auto decoded = image.read();
+    if (decoded.isNull()) {
         warn(image.errorString());
         return;
     }
-    setTool(signature ? Tool::Signature : Tool::Picture);
+    stageImage(decoded, signature, false);
+}
+void Studio::pasteImage(bool placeNow) {
+    if (!ready())
+        return;
+    if ((editor && editor->modified()) ||
+        (inspector->isVisible() && (creating || propertyValues() != draftValues))) {
+        message(tr2("请先应用当前输入，再粘贴图片。", "Apply current edits before pasting an image."));
+        return;
+    }
+    auto clipboard = QApplication::clipboard();
+    auto data = clipboard->mimeData();
+    if (!data || (!data->hasImage() && !data->hasFormat("image/png"))) {
+        message(tr2("剪贴板中没有图片。", "There is no image on the clipboard."));
+        return;
+    }
+    QImage image;
+    if (data->hasFormat("image/png")) {
+        auto bytes = data->data("image/png");
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer, "png");
+        auto size = reader.size();
+        if (size.isValid() && qint64(size.width()) * size.height() <= 24000000)
+            image = reader.read();
+    } else
+        image = clipboard->image();
+    stageImage(image, false, placeNow);
+}
+void Studio::stageImage(QImage image, bool signature, bool placeNow) {
+    auto v = ready();
+    if (!v)
+        return;
+    if (image.isNull() || qint64(image.width()) * image.height() > 24000000) {
+        message(tr2("图片无效或超过 2400 万像素。", "Invalid image or over 24 megapixels."));
+        return;
+    }
+    if (!v->rev().info.readOnly.isEmpty()) {
+        message(v->rev().info.readOnly);
+        return;
+    }
+    if (!discardDraft())
+        return;
+    pendingImage = image;
+    if (!placeNow) {
+        setTool(signature ? Tool::Signature : Tool::Picture);
+        return;
+    }
+    auto f = v->visibleFrame(v->page);
+    if (!f) {
+        setTool(Tool::Picture);
+        return;
+    }
+    auto rect = v->layoutPages[v->page];
+    auto visible =
+        rect.intersected(QRectF(v->viewport()->rect())
+                             .translated(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value()));
+    auto center = ((visible.isEmpty() ? rect : visible).center() - rect.topLeft()) / v->zoom;
+    auto sz = image.deviceIndependentSize() * .75;
+    auto limit = rect.size() * (.72 / v->zoom);
+    if (sz.width() > limit.width() || sz.height() > limit.height())
+        sz.scale(limit, Qt::KeepAspectRatio);
+    double w = rect.width() / v->zoom, h = rect.height() / v->zoom;
+    QPointF anchor(qBound(0., center.x() - sz.width() / 2, w - sz.width()),
+                   qBound(sz.height(), center.y() + sz.height() / 2, h));
+    auto at = f->display.inverted().map(anchor);
+    sections->setCurrentIndex(2);
+    setTool(Tool::Edit);
+    Change e{Op::Image, v->page};
+    e.width = sz.width();
+    e.pos = at;
+    e.image = image;
+    mutation(v, [e](const Source& s) { return change(s, e); });
 }
 void Studio::gesture(View* v, Tool t, int page, const QPolygonF& pts) {
     if (pts.isEmpty())

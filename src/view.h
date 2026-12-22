@@ -73,6 +73,7 @@ class View : public QAbstractScrollArea {
     std::function<void(const QString&)> notify;
     std::function<void(Tool, int, const QPolygonF&)> gesture;
     std::function<void(double)> zoomed;
+    std::function<void()> pastePicture;
     void showRevision(int pos, int go, bool reset = true);
     void reflow(bool anchor = true);
     void navigate(int index, double y = 0);
@@ -96,6 +97,7 @@ class View : public QAbstractScrollArea {
     void paintEvent(QPaintEvent*) override;
     void resizeEvent(QResizeEvent*) override;
     void scrollContentsBy(int, int) override;
+    void keyPressEvent(QKeyEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;

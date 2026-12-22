@@ -82,6 +82,10 @@ void Studio::openFile(QString path, bool recovered) {
         if (v == ready())
             gesture(v, t, i, pts);
     };
+    v->pastePicture = [this, v] {
+        if (v == ready())
+            pasteImage();
+    };
     v->zoomed = [this](double factor) { changeZoom(factor); };
     v->busy = true;
     tabs->setCurrentIndex(tabs->addTab(v, tr2("加载中…", "Opening…")));
@@ -414,6 +418,8 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
                 --v->cursor;
             }
             v->showRevision(v->history.size() - 1, rev.page, go >= 0);
+            if (v->tool == Tool::Picture || v->tool == Tool::Signature)
+                v->setTool(Tool::Edit);
             updateTab(v);
             if (v == current()) {
                 finishText();

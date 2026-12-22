@@ -1,5 +1,26 @@
 #include "window.h"
 namespace studio {
+namespace {
+class CanvasInput final : public QPlainTextEdit {
+    Studio* window;
+
+  public:
+    CanvasInput(QWidget* parent, Studio* studio) : QPlainTextEdit(parent), window(studio) {}
+
+  protected:
+    bool canInsertFromMimeData(const QMimeData* data) const override {
+        return data && (data->hasText() || data->hasImage() || data->hasFormat("image/png"));
+    }
+    void insertFromMimeData(const QMimeData* data) override {
+        if (!data)
+            return;
+        if (data->hasText() && !data->text().isEmpty())
+            insertPlainText(data->text());
+        else if (data->hasImage() || data->hasFormat("image/png"))
+            window->pasteImage();
+    }
+};
+} // namespace
 TextPanel::TextPanel(Studio* w, View* v, const Change& e, bool mark, bool fresh)
     : QFrame(v->viewport()), color(e.color), view(v), initial(e), annotation(mark), creating(fresh),
       window(w) {
@@ -74,7 +95,7 @@ TextPanel::TextPanel(Studio* w, View* v, const Change& e, bool mark, bool fresh)
     });
     connect(accept, &QPushButton::clicked, this, [this] { window->applyEdit(); });
     connect(remove, &QPushButton::clicked, this, [this] { window->applyEdit(true); });
-    input = new QPlainTextEdit(v->viewport());
+    input = new CanvasInput(v->viewport(), w);
     input->document()->setDocumentMargin(1.0);
     input->setFrameShape(QFrame::NoFrame);
     input->setAttribute(Qt::WA_InputMethodEnabled);

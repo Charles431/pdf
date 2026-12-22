@@ -148,7 +148,15 @@ void Studio::setupUi() {
     };
     toolButton(e, tr2("编辑原文 / 对象", "Edit text & images"), Tool::Edit, "primary");
     toolButton(e, tr2("添加文字", "Add text"), Tool::Text);
-    button(e, tr2("插入图片", "Insert image"), [this] { chooseImage(false); });
+    auto images = new QPushButton(tr2("插入图片", "Insert image"));
+    images->setObjectName("insertPicture");
+    images->setCursor(Qt::PointingHandCursor);
+    e->addWidget(images);
+    auto choicesImage = new QMenu(images);
+    choicesImage->addAction(tr2("粘贴剪贴板图片    Ctrl+V", "Paste clipboard image    Ctrl+V"),
+                            [this] { pasteImage(); });
+    choicesImage->addAction(tr2("从本地选择…", "Choose local file…"), [this] { chooseImage(false); });
+    images->setMenu(choicesImage);
     toolButton(e, tr2("文字水印", "Watermark"), Tool::Watermark);
     button(e, tr2("图片签名", "Image signature"), [this] { chooseImage(true); });
     button(e, tr2("删除对象", "Delete object"), [this] { applyEdit(true); });
@@ -160,7 +168,7 @@ void Studio::setupUi() {
     toolButton(a, tr2("高亮", "Highlight"), Tool::Highlight);
     toolButton(a, tr2("下划线", "Underline"), Tool::Underline);
     toolButton(a, tr2("删除线", "Strike"), Tool::Strike);
-    toolButton(a, tr2("文本框", "Text box"), Tool::FreeText,"freeText");
+    toolButton(a, tr2("文本框", "Text box"), Tool::FreeText, "freeText");
     toolButton(a, tr2("便笺", "Note"), Tool::Note);
     toolButton(a, tr2("矩形", "Box"), Tool::Rectangle);
     toolButton(a, tr2("圆形", "Oval"), Tool::Ellipse);

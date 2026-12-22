@@ -341,6 +341,14 @@ void View::paintEvent(QPaintEvent*) {
         painter.restore();
     }
 }
+void View::keyPressEvent(QKeyEvent* e) {
+    if (e->matches(QKeySequence::Paste) && pastePicture) {
+        pastePicture();
+        e->accept();
+        return;
+    }
+    QAbstractScrollArea::keyPressEvent(e);
+}
 void View::wheelEvent(QWheelEvent* e) {
     if (e->modifiers() & Qt::ControlModifier) {
         if (zoomed)

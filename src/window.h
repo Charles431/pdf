@@ -81,6 +81,8 @@ class Studio : public QMainWindow {
     void applyEdit(bool erase = false);
     void restructure(bool merge);
     void chooseImage(bool signature);
+    void pasteImage(bool placeNow = true);
+    void stageImage(QImage image, bool signature, bool placeNow);
     void mutation(View* v, std::function<QByteArray(const Source&)> op, int go = -1, int movedFrom = -1);
     bool discardDraft();
     void pageAction(PageOp op, int target = 0);
