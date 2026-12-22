@@ -354,28 +354,45 @@ void View::keyPressEvent(QKeyEvent* e) {
         e->accept();
         return;
     }
-    QAbstractScrollArea::keyPressEvent(e);
-}
-void View::wheelEvent(QWheelEvent* e) {
-    if (e->modifiers() & Qt::ControlModifier) {
-        if (zoomed)
-            zoomed(e->angleDelta().y() > 0 ? 1.15 : 1 / 1.15);
+    if (!busy && count() && (e->key() == Qt::Key_PageDown || e->key() == Qt::Key_PageUp)) {
+        navigate(qBound(0, page + (e->key() == Qt::Key_PageDown ? 1 : -1), count() - 1));
         e->accept();
         return;
     }
-    if (mode == Mode::Single) {
-        auto v = verticalScrollBar();
-        if (e->angleDelta().y() < 0 && v->value() == v->maximum() && page + 1 < count()) {
-            navigate(page + 1);
-            return;
-        }
-        if (e->angleDelta().y() > 0 && !v->value() && page > 0) {
-            navigate(page - 1);
-            v->setValue(v->maximum());
-            return;
-        }
-    }
-    QAbstractScrollArea::wheelEvent(e);
+    QAbstractScrollArea::keyPressEvent(e);
+}
+void View::zoomAt(double factor, QPointF pt) {
+    if (!count() || busy || dragging || panning)
+        return;
+    int i = hitPage(pt);
+    if (i < 0)
+        i = page;
+    auto anchor = local(pt, i);
+    double next = qBound(.1, zoom * factor, 6.);
+    if (qFuzzyCompare(next, zoom))
+        return;
+    fit = 0;
+    trim();
+    zoom = next;
+    reflow(false);
+    auto scroll = layoutPages[i].topLeft() + anchor * zoom - pt;
+    horizontalScrollBar()->setValue(qRound(scroll.x()));
+    verticalScrollBar()->setValue(qRound(scroll.y()));
+    syncRuler();
+    viewport()->update();
+}
+void View::wheelEvent(QWheelEvent* e) {
+    double steps = e->angleDelta().y() / 120.;
+    if (steps == 0)
+        steps = e->pixelDelta().y() / 100.;
+    if (steps != 0) {
+        pointerX = e->position().x();
+        zoomAt(std::pow(1.15, qBound(-4., steps, 4.)), e->position());
+        e->accept();
+    } else if (e->angleDelta().x() || e->pixelDelta().x())
+        QAbstractScrollArea::wheelEvent(e);
+    else
+        e->accept();
 }
 void View::selectTo(QPointF point) {
     auto f = frames.object(selectionPage);

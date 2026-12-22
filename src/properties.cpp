@@ -112,15 +112,15 @@ void Studio::setTool(Tool t) {
     QString info;
     switch (t) {
     case Tool::Read:
-        info = tr2("拖选文字可复制 · 按住鼠标中键平移 · Ctrl + 滚轮缩放",
-                   "Drag to select · Middle button to pan · Ctrl + wheel to zoom");
+        info = tr2("拖选复制 · 滚轮缩放 · 中键平移 · Page Up / Down 翻页",
+                   "Select to copy · Wheel to zoom · Middle button to pan · Page Up / Down");
         break;
     case Tool::Edit:
         info = tr2("点击虚线框内的原文进行编辑，或拖动文字和图片",
                    "Click outlined text to edit, or drag text and images");
         break;
     case Tool::Pick:
-        info = tr2("点击批注查看、修改或删除", "Click a markup to inspect, edit or remove it");
+        info = tr2("点击批注修改或删除，拖动可移动", "Click to edit or delete markup, drag to move");
         break;
     case Tool::FreeText:
     case Tool::Note:

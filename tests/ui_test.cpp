@@ -103,6 +103,34 @@ int main(int argc, char** argv) {
             QTest::qWait(50);
             ensure(qAbs(v->pointerX - 220) < 1, "pointer marker");
             w.grab().save("ruler.png");
+            const QPoint anchor(310, 205);
+            auto anchored = [&] {
+                return (QPointF(anchor) +
+                        QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value()) -
+                        v->layoutPages[0].topLeft()) /
+                       v->zoom;
+            };
+            auto prior = anchored();
+            auto before = v->zoom;
+            QWheelEvent wheel(anchor, v->viewport()->mapToGlobal(anchor), QPoint(), QPoint(0, 120),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(v->viewport(), &wheel);
+            waitPage(0);
+            qInfo() << "wheel anchor displacement DIP" << QLineF(prior, anchored()).length() * v->zoom;
+            ensure(v->zoom > before && QLineF(prior, anchored()).length() * v->zoom < 1.5,
+                   "wheel zoom without Ctrl anchored to pointer");
+            auto prev = v->horizontalScrollBar()->value();
+            QTest::mousePress(v->viewport(), Qt::MiddleButton, Qt::NoModifier, anchor);
+            QTest::mouseMove(v->viewport(), anchor - QPoint(25, 30), 20);
+            QTest::mouseRelease(v->viewport(), Qt::MiddleButton, Qt::NoModifier, anchor - QPoint(25, 30));
+            ensure(v->horizontalScrollBar()->value() > prev, "middle button pan");
+            QTest::keyClick(v, Qt::Key_PageDown);
+            ensure(v->page == 1, "page down");
+            QTest::keyClick(v, Qt::Key_PageUp);
+            ensure(v->page == 0, "page up");
+            for (auto control : w.findChildren<QPushButton*>())
+                if (control->text() == "适应宽度" || control->text() == "适应窗口")
+                    throw QString("unexpected fit action");
             w.mode(Mode::Facing);
             waitPage(0);
             ensure(v->rulerSpans().size() == 2, "paired page boundaries");

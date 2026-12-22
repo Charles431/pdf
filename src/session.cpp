@@ -87,7 +87,6 @@ void Studio::openFile(QString path, bool recovered) {
         if (v == ready())
             pasteImage();
     };
-    v->zoomed = [this](double factor) { changeZoom(factor); };
     v->busy = true;
     tabs->setCurrentIndex(tabs->addTab(v, tr2("加载中…", "Opening…")));
     load(v, path, {}, recovered);

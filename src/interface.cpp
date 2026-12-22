@@ -120,18 +120,6 @@ void Studio::setupUi() {
     button(r, tr2("连续", "Continuous"), [this] { mode(Mode::Continuous); });
     button(r, tr2("单页", "Single"), [this] { mode(Mode::Single); });
     button(r, tr2("双页", "Facing"), [this] { mode(Mode::Facing); });
-    button(r, tr2("适应宽度", "Fit width"), [this] {
-        if (auto v = ready()) {
-            v->fit = 1;
-            v->reflow();
-        }
-    });
-    button(r, tr2("适应窗口", "Fit page"), [this] {
-        if (auto v = ready()) {
-            v->fit = 2;
-            v->reflow();
-        }
-    });
     auto rulerButton = button(
         r, tr2("标尺", "Ruler"),
         [this] {
@@ -327,12 +315,12 @@ void Studio::setupUi() {
     status = label("", "sub");
     status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     foot->addWidget(status, 1);
-    button(foot, "−", [this] { changeZoom(1 / 1.2); });
     zoomText = label("");
     zoomText->setAlignment(Qt::AlignCenter);
     zoomText->setFixedWidth(55);
     foot->addWidget(zoomText);
-    button(foot, "+", [this] { changeZoom(1.2); });
+    zoomText->setToolTip(tr2("滚轮缩放 · 中键平移 · Page Up / Page Down 翻页 · Ctrl+0 整页",
+                             "Wheel to zoom · Middle button to pan · Page Up / Down · Ctrl+0 full page"));
     connect(pageField, &QSpinBox::editingFinished, this, [this] {
         if (auto v = ready())
             v->navigate(pageField->value() - 1);

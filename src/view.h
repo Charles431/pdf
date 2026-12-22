@@ -72,7 +72,7 @@ class View : public QAbstractScrollArea {
     std::function<bool()> beforeSelection;
     std::function<void(const QString&)> notify;
     std::function<void(Tool, int, const QPolygonF&)> gesture;
-    std::function<void(double)> zoomed;
+    void zoomAt(double factor, QPointF localPosition);
     std::function<void()> pastePicture;
     void showRevision(int pos, int go, bool reset = true);
     void reflow(bool anchor = true);
