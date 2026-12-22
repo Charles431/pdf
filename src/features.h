@@ -35,6 +35,12 @@ struct Mark {
     double leading = 0;
     bool owned = false;
 };
+struct Interaction {
+    QRectF area;
+    QImage underlay, foreground;
+};
+Interaction isolate(const Source& source, int page, QSize pixels, int index, QRectF displayRect,
+                    bool annotation);
 struct Frame {
     QImage pixels;
     QTransform display;

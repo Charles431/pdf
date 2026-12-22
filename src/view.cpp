@@ -42,7 +42,39 @@ View::View(QWidget* parent) : QAbstractScrollArea(parent) {
     verticalScrollBar()->setSingleStep(54);
     horizontalScrollBar()->setSingleStep(54);
 }
-void View::trim() {
+void View::paintInteraction(QPainter& painter) const {
+    if ((!moving && !replacing) || layer.underlay.isNull())
+        return;
+    painter.drawImage(layer.area, layer.underlay);
+    if (moving)
+        painter.drawImage(layer.area.translated(dragDelta), layer.foreground);
+}
+void View::stopInteraction() {
+    ++interactionId;
+    moving = false;
+    replacing = false;
+    dragDelta = {};
+    layer = {};
+    viewport()->update();
+}
+void View::trim(bool retain) {
+    if (!retain)
+        prior.clear();
+    else
+        for (int i : frames.keys()) {
+            auto f = frames.object(i);
+            if (!f || !layoutPages.value(i).intersects(QRectF(viewport()->rect()).translated(offset())))
+                continue;
+            auto image = f->pixels;
+            if (i == selectionPage && moving) {
+                auto size = layoutPages[i].size() / zoom;
+                QPainter painter(&image);
+                painter.scale(image.width() / size.width(), image.height() / size.height());
+                paintInteraction(painter);
+            }
+            prior.insert(i, new QImage(image), image.sizeInBytes() / 1024 + 1);
+        }
+    stopInteraction();
     cancelled->store(true);
     cancelled = std::make_shared<std::atomic_bool>(false);
     ++epoch;
@@ -51,9 +83,10 @@ void View::trim() {
     failed.clear();
 }
 void View::showRevision(int pos, int go, bool reset) {
+    bool keep = cursor >= 0 && !reset && rev().info.sizes == history[pos].info.sizes;
+    trim(keep);
     cursor = pos;
     page = qBound(0, go, count() - 1);
-    trim();
     clearSelection();
     hits.clear();
     ++searchSerial;
@@ -67,6 +100,7 @@ void View::showRevision(int pos, int go, bool reset) {
     viewport()->update();
 }
 void View::clearSelection() {
+    stopInteraction();
     selected = {};
     marked = {};
     selection.clear();
@@ -189,6 +223,7 @@ void View::request(int i) {
         {1., std::sqrt(9500000. / (sz.width() * sz.height())), 12000. / qMax(sz.width(), sz.height())});
     auto pixels = (sz * factor).toSize().expandedTo({1, 1});
     pending.insert(i);
+    ++pageRequests;
     job(
         this,
         [s = rev().src, i, pixels, cancel = cancelled]() {
@@ -200,6 +235,7 @@ void View::request(int i) {
             if (epoch != stamp)
                 return;
             pending.remove(i);
+            prior.remove(i);
             if (!err.isEmpty()) {
                 failed.insert(i);
                 if (notify)
@@ -241,6 +277,12 @@ void View::paintEvent(QPaintEvent*) {
         painter.fillRect(rect.adjusted(-1, -1, 1, 2), QColor(10, 25, 40, 40));
         auto f = frames.object(i);
         if (!f) {
+            if (auto snapshot = prior.object(i)) {
+                painter.drawImage(rect, *snapshot);
+                request(i);
+                continue;
+            }
+            ++emptyPaints;
             painter.fillRect(rect, Qt::white);
             painter.setPen(QColor("#687587"));
             painter.drawText(rect, Qt::AlignCenter,
@@ -255,6 +297,8 @@ void View::paintEvent(QPaintEvent*) {
         painter.translate(rect.topLeft());
         painter.scale(zoom, zoom);
         painter.setRenderHint(QPainter::Antialiasing);
+        if (i == selectionPage)
+            paintInteraction(painter);
         for (int j = 0; j < hits.size(); ++j)
             if (hits[j].page == i)
                 for (auto r : hits[j].rects)
@@ -270,8 +314,8 @@ void View::paintEvent(QPaintEvent*) {
             painter.setPen(QPen(QColor("#008b80"), 1.6 / zoom));
             if (selected.index >= 0 || marked.index >= 0) {
                 auto r = f->display.mapRect(selected.index >= 0 ? selected.box : marked.box);
-                if (dragging && tool == Tool::Edit && !track.empty())
-                    r.translate(track.last() - track.first());
+                if (moving)
+                    r.translate(dragDelta);
                 painter.drawRect(r.adjusted(-2, -2, 2, 2));
             }
             if (dragging && !track.isEmpty() && tool >= Tool::Highlight) {
@@ -388,6 +432,31 @@ void View::mousePressEvent(QMouseEvent* e) {
                 break;
             }
     }
+    if (selected.index >= 0 || (marked.index >= 0 && marked.owned)) {
+        bool note = marked.index >= 0;
+        int index = note ? marked.index : selected.index;
+        auto area = f->display.mapRect(note ? marked.box : selected.box);
+        int seq = ++interactionId;
+        job(
+            this,
+            [s = rev().src, i, pixels = f->pixels.size(), index, area, note] {
+                return isolate(s, i, pixels, index, area, note);
+            },
+            [this, seq](Interaction cut, QString err) {
+                if (seq != interactionId)
+                    return;
+                if (!err.isEmpty()) {
+                    if (notify)
+                        notify(err);
+                    return;
+                }
+                layer = std::move(cut);
+                ++patches;
+                if (moving || replacing)
+                    viewport()->update();
+            },
+            4);
+    }
     viewport()->update();
 }
 void View::mouseMoveEvent(QMouseEvent* e) {
@@ -405,11 +474,31 @@ void View::mouseMoveEvent(QMouseEvent* e) {
         selectTo(point);
         return;
     }
+    auto old = track.last();
     if (tool != Tool::Ink && track.size() > 1)
         track.removeLast();
     if (track.size() < 40000)
         track.append(point);
-    viewport()->update();
+    auto origin = layoutPages[selectionPage].topLeft() - offset();
+    auto updateLocal = [&](QRectF r) {
+        auto rect = QRectF(origin + r.topLeft() * zoom, r.size() * zoom);
+        viewport()->update(rect.toAlignedRect().adjusted(-10, -10, 10, 10));
+    };
+    if ((tool == Tool::Edit && selected.index >= 0) || (tool == Tool::Pick && marked.owned)) {
+        auto f = frames.object(selectionPage);
+        if (!f)
+            return;
+        auto area = f->display.mapRect(tool == Tool::Edit ? selected.box : marked.box).adjusted(-6, -6, 6, 6);
+        updateLocal(area.translated(dragDelta));
+        dragDelta = point - track.first();
+        moving = QLineF(point, track.first()).length() * zoom > 4;
+        updateLocal(area.translated(dragDelta));
+    } else if (tool == Tool::Ink)
+        updateLocal(QRectF(old, point).normalized());
+    else if (tool >= Tool::Highlight) {
+        updateLocal(QRectF(track.first(), old).normalized());
+        updateLocal(QRectF(track.first(), point).normalized());
+    }
 }
 void View::mouseReleaseEvent(QMouseEvent* e) {
     if (panning) {
@@ -431,6 +520,10 @@ void View::mouseReleaseEvent(QMouseEvent* e) {
         if (tool != Tool::Ink && track.size() > 1)
             track.removeLast();
         track.append(pt);
+        if (moving) {
+            dragDelta = pt - track.first();
+            moving = QLineF(pt, track.first()).length() * zoom > 4;
+        }
         auto points = f->display.inverted().map(track);
         if (gesture)
             gesture(tool, selectionPage, points);

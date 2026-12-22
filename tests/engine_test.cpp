@@ -246,6 +246,18 @@ int main(int argc, char** argv) {
             ++k;
         }
         write("annotated.pdf", annotated.bytes);
+        for (auto mark : marks(Pdf(annotated).page(0).get())) {
+            auto before = Pdf(annotated).render(0, {1080, 1440});
+            mark.box.translate(190, 4);
+            auto shifted = annotate(annotated, 0, mark);
+            Pdf checkShift({shifted});
+            auto reopened = marks(checkShift.page(0).get()).at(mark.index);
+            auto after = checkShift.render(0, {1080, 1440});
+            require(QLineF(mark.box.center(), reopened.box.center()).length() < .02 &&
+                        before.copy(0, 0, 400, 1440) != after.copy(0, 0, 400, 1440) &&
+                        before.copy(420, 0, 570, 1440) != after.copy(420, 0, 570, 1440),
+                    QString("move annotation including geometry %1").arg(mark.index));
+        }
         auto m = marks(Pdf(annotated).page(0).get()).at(3);
         m.note = "修改后的批注";
         m.color = QColor(50, 80, 200, 155);

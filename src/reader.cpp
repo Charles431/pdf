@@ -45,13 +45,59 @@ Info inspect(const Pdf& pdf) {
     walk(walk, nullptr, 0);
     return info;
 }
+// Only the target rectangle is rasterized. Use a disposable PDFium document:
+// neither temporary visibility flags nor the isolated object enter file history.
+Interaction isolate(const Source& source, int page, QSize pixels, int index, QRectF displayRect,
+                    bool annotation) {
+    Pdf pdf(source);
+    auto sheet = pdf.page(page);
+    auto p = sheet.get();
+    double sx = pixels.width() / FPDF_GetPageWidthF(p), sy = pixels.height() / FPDF_GetPageHeightF(p);
+    QRect tile = QTransform::fromScale(sx, sy)
+                     .mapRect(displayRect.adjusted(-5, -5, 5, 5))
+                     .toAlignedRect()
+                     .intersected(QRect({}, pixels));
+    if (tile.isEmpty() || tile.size().width() * qint64(tile.height()) > 9500000)
+        return {};
+    auto renderTile = [&](bool transparent) {
+        QImage image(tile.size(), transparent ? QImage::Format_ARGB32 : QImage::Format_RGB32);
+        check(!image.isNull(), "预览内存不足。", "Preview allocation failed.");
+        image.fill(transparent ? Qt::transparent : Qt::white);
+        Handle<FPDF_BITMAP, FPDFBitmap_Destroy> bitmap(
+            FPDFBitmap_CreateEx(tile.width(), tile.height(), transparent ? FPDFBitmap_BGRA : FPDFBitmap_BGRx,
+                                image.bits(), image.bytesPerLine()));
+        check(bool(bitmap), "无法创建预览。", "Preview unavailable.");
+        FPDF_RenderPageBitmap(bitmap.get(), p, -tile.left(), -tile.top(), pixels.width(), pixels.height(), 0,
+                              FPDF_ANNOT);
+        return image;
+    };
+    Annot mark(annotation ? FPDFPage_GetAnnot(p, index) : nullptr);
+    auto obj = annotation ? nullptr : FPDFPage_GetObject(p, index);
+    int flags = mark ? FPDFAnnot_GetFlags(mark.get()) : 0;
+    if (annotation ? (!mark || !FPDFAnnot_SetFlags(mark.get(), flags | FPDF_ANNOT_FLAG_HIDDEN))
+                   : (!obj || !FPDFPageObj_SetIsActive(obj, false)))
+        return {};
+    Interaction layer;
+    layer.area = {tile.x() / sx, tile.y() / sy, tile.width() / sx, tile.height() / sy};
+    layer.underlay = renderTile(false);
+    for (int i = 0; i < FPDFPage_CountObjects(p); ++i)
+        if (!FPDFPageObj_SetIsActive(FPDFPage_GetObject(p, i), !annotation && i == index))
+            return {};
+    for (int i = 0; i < FPDFPage_GetAnnotCount(p); ++i) {
+        Annot a(FPDFPage_GetAnnot(p, i));
+        if (!a || !FPDFAnnot_SetFlags(a.get(), annotation && i == index ? flags : FPDF_ANNOT_FLAG_HIDDEN))
+            return {};
+    }
+    layer.foreground = renderTile(true);
+    return layer;
+}
 Frame frame(const Pdf& pdf, int i, QSize pixels) {
     Frame f;
-    f.pixels = pdf.render(i, pixels);
     auto p = pdf.page(i);
     f.display = toDisplay(p.get());
     f.items = objects(p.get());
     f.marks = marks(p.get());
+    f.pixels = pdf.render(i, pixels);
     Text t(FPDFText_LoadPage(p.get()));
     int n = FPDFText_CountChars(t.get());
     if (n > 250000)

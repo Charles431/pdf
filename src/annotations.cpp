@@ -44,6 +44,10 @@ QList<Mark> marks(FPDF_PAGE p) {
         m.color = QColor(red, g, b, alpha);
         m.arrow = get(a.get(), "PSArrow") == "1";
         m.owned = get(a.get(), "PSOwner") == "PDFStudio1";
+        // GetColor can return false once PDFium has built an appearance.
+        auto ink = QColor(get(a.get(), "PSColor"));
+        if (m.owned && ink.isValid())
+            m.color = ink;
         if (type == FPDF_ANNOT_FREETEXT) {
             Object block;
             if (!m.owned || !decodeStyle(get(a.get(), "PSStyle").toLatin1(), block))
@@ -149,9 +153,47 @@ QByteArray annotate(const Source& src, int page, const Mark& m, bool erase) {
                   "Cannot replace a third-party custom appearance.");
             ok(FPDFAnnot_SetAP(a.get(), FPDF_ANNOT_APPEARANCEMODE_NORMAL, nullptr));
         }
+        if (existing && m.box.isValid()) {
+            FS_RECTF r{};
+            ok(FPDFAnnot_GetRect(a.get(), &r));
+            double dx = m.box.left() - r.left, dy = m.box.top() - r.bottom;
+            if (qAbs(dx) + qAbs(dy) > .0001) {
+                check(get(a.get(), "PSOwner") == "PDFStudio1", "仅可移动本软件创建的批注。",
+                      "Move annotations created in PDF Studio.");
+                auto shown = toDisplay(p.get()).mapRect(m.box);
+                check(QRectF(0, 0, FPDF_GetPageWidthF(p.get()), FPDF_GetPageHeightF(p.get()))
+                          .adjusted(-2, -2, 2, 2)
+                          .contains(shown),
+                      "批注超出页面。", "Markup outside page.");
+                r.left += dx;
+                r.right += dx;
+                r.top += dy;
+                r.bottom += dy;
+                ok(FPDFAnnot_SetRect(a.get(), &r));
+                if (FPDFAnnot_HasAttachmentPoints(a.get())) {
+                    FS_QUADPOINTSF q{r.left, r.top, r.right, r.top, r.left, r.bottom, r.right, r.bottom};
+                    ok(FPDFAnnot_CountAttachmentPoints(a.get()) == 1 &&
+                       FPDFAnnot_SetAttachmentPoints(a.get(), 0, &q));
+                }
+                if (m.type == FPDF_ANNOT_INK) {
+                    auto count = FPDFAnnot_GetInkListPath(a.get(), 0, nullptr, 0);
+                    ok(FPDFAnnot_GetInkListCount(a.get()) == 1 && count >= 2 && count <= 40000);
+                    QList<FS_POINTF> points(count);
+                    ok(FPDFAnnot_GetInkListPath(a.get(), 0, points.data(), count) == count);
+                    for (auto& point : points) {
+                        point.x += dx;
+                        point.y += dy;
+                    }
+                    ok(FPDFAnnot_RemoveInkList(a.get()) &&
+                       FPDFAnnot_AddInkStroke(a.get(), points.constData(), count) >= 0);
+                }
+            }
+        }
         ok(FPDFAnnot_SetColor(a.get(), FPDFANNOT_COLORTYPE_Color, m.color.red(), m.color.green(),
                               m.color.blue(), m.color.alpha()));
         ok(FPDFAnnot_SetStringValue(a.get(), "Contents", wide(m.note)));
+        if (get(a.get(), "PSOwner") == "PDFStudio1")
+            ok(FPDFAnnot_SetStringValue(a.get(), "PSColor", wide(m.color.name(QColor::HexArgb))));
     }
     a.reset();
     p.reset();

@@ -196,6 +196,17 @@ void Studio::gesture(View* v, Tool t, int page, const QPolygonF& pts) {
             inspectSelection(v, false, false);
         return;
     }
+    if (t == Tool::Pick && v->marked.index >= 0 && QLineF(pt, end).length() * v->zoom > 4) {
+        auto m = v->marked;
+        if (!m.owned) {
+            message(tr2("外部批注不支持移动。", "Moving external markup is unavailable."));
+            return;
+        }
+        m.box.translate(end - pt);
+        m.anchor += end - pt;
+        mutation(v, [m, page](const Source& s) { return annotate(s, page, m); });
+        return;
+    }
     if (t == Tool::FreeText || (t == Tool::Pick && v->marked.type == FPDF_ANNOT_FREETEXT)) {
         if (t == Tool::FreeText) {
             v->marked = Mark{-1, FPDF_ANNOT_FREETEXT, {}, QColor(13, 104, 99)};
@@ -329,7 +340,18 @@ void Studio::inspectSelection(View* v, bool isMark, bool isNew) {
                                          "\nSingle object only. Font substitution may change spacing. No "
                                          "paragraph reflow.")));
     draftValues = propertyValues();
+    auto area = QRect(v->viewport()->mapTo(this, QPoint()), v->viewport()->size()).adjusted(6, 6, -6, -6);
+    auto frame = v->visibleFrame(draft.page);
+    QPointF at = (isMark ? v->marked.box.center() : v->selected.box.center());
+    if (creating && !isMark)
+        at = draft.pos;
+    auto point = v->layoutPages[draft.page].topLeft() + frame->display.map(at) * v->zoom -
+                 QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value());
+    int left = point.x() > area.width() / 2 ? area.left() : area.right() - inspector->width();
+    inspector->setGeometry(left, area.top(), 270,
+                           qMin(area.height(), qMax(340, inspector->sizeHint().height())));
     inspector->show();
+    inspector->raise();
     if (!image) {
         content->setFocus();
         content->selectAll();

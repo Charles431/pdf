@@ -280,7 +280,7 @@ void Studio::setupUi() {
     landing->addWidget(card, 0, Qt::AlignHCenter);
     landing->addStretch(2);
     buildInspector();
-    center->addWidget(inspector);
+    inspector->setParent(this);
     footer = new QWidget;
     footer->setObjectName("bottom");
     base->addWidget(footer);

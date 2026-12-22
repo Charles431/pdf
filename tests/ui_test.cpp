@@ -70,7 +70,119 @@ int main(int argc, char** argv) {
                   "render page " + QString::number(page + 1));
             QTest::qWait(100);
         };
-        if (app.arguments().contains("--math")) {
+        if (app.arguments().contains("--drag")) {
+            auto path = folder + "/drag.pdf";
+            QDir().mkpath(folder);
+            checkpoint(path, readLocal("layers.pdf"));
+            w.openFile(path);
+            waitPage(0);
+            auto v = w.ready();
+            w.sections->setCurrentIndex(3);
+            w.setTool(Tool::Rectangle);
+            auto pt = [&](QPointF p) {
+                return (v->layoutPages[0].topLeft() + p * v->zoom -
+                        QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value()))
+                    .toPoint();
+            };
+            auto a = pt({64, 116}), end = pt({185, 163});
+            v->pageRequests = v->emptyPaints = 0;
+            QTest::mousePress(v->viewport(), Qt::LeftButton, Qt::NoModifier, a);
+            for (int i = 1; i <= 40; ++i)
+                QTest::mouseMove(v->viewport(), a + (end - a) * i / 40, 1);
+            QTest::mouseRelease(v->viewport(), Qt::LeftButton, Qt::NoModifier, end);
+            until([&] { return !v->busy; }, "annotation committed");
+            v->viewport()->grab().save("commit-frame.png");
+            waitPage(0);
+            qInfo() << "COMMIT requests" << v->pageRequests << "empty paints" << v->emptyPaints;
+            w.setTool(Tool::Pick);
+            v->pageRequests = v->emptyPaints = 0;
+            double oldZoom = v->zoom;
+            QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, pt({111, 133}));
+            waitPage(0);
+            qInfo() << "PICK requests" << v->pageRequests << "empty paints" << v->emptyPaints << "zoom"
+                    << oldZoom << v->zoom;
+            ensure(v->visibleFrame(0)->marks.size() == 1, "created rectangle on complex background");
+            ensure(v->emptyPaints == 0 && v->pageRequests == 0 && v->zoom == oldZoom,
+                   "selection keeps background and zoom");
+            auto drag = [&](QPointF delta, QString tag) {
+                auto before = v->visibleFrame(0);
+                auto m = before->marks.last();
+                auto middle = before->display.map(m.box.center());
+                auto start = pt(middle);
+                auto goal = pt(middle + delta);
+                auto n = v->history.size();
+                int rev = v->cursor, clips = v->patches;
+                v->emptyPaints = v->pageRequests = 0;
+                QTest::mousePress(v->viewport(), Qt::LeftButton, Qt::NoModifier, start);
+                until([&] { return v->patches > clips; }, "isolated tile ready");
+                ensure(!v->layer.underlay.isNull() && !v->layer.foreground.isNull(),
+                       "underlay and transparent layer");
+                int blank = 0;
+                for (int i = 1; i <= 100; ++i) {
+                    QTest::mouseMove(v->viewport(), start + (goal - start) * i / 100, 2);
+                    if (!(i % 10)) {
+                        auto shot = v->viewport()->grab().toImage();
+                        if (i == 50)
+                            shot.save("drag-" + tag + ".png");
+                        if (shot.pixelColor(start) == Qt::white)
+                            ++blank;
+                    }
+                }
+                qInfo() << "DRAG" << tag << "100 move events, full page requests" << v->pageRequests
+                        << "placeholder paints" << v->emptyPaints << "white samples" << blank;
+                ensure(v->moving && !v->pageRequests && !v->emptyPaints && !blank && v->cursor == rev,
+                       "no render, no white, no move revisions");
+                QTest::mouseRelease(v->viewport(), Qt::LeftButton, Qt::NoModifier, goal);
+                waitPage(0);
+                auto fresh = v->visibleFrame(0);
+                ensure(v->history.size() == n + 1 && v->cursor == rev + 1 && v->emptyPaints == 0 &&
+                           unexpected.isEmpty(),
+                       "one commit, no blank");
+                ensure(QLineF(fresh->display.map(fresh->marks.last().box.center()), middle + delta).length() <
+                           1.5,
+                       "correct translated annotation");
+                qInfo() << "RELEASE full requests" << v->pageRequests << "empty paints" << v->emptyPaints;
+            };
+            drag({25, 24}, "crop");
+            w.undo(-1);
+            waitPage(0);
+            ensure(v->cursor == 1, "undo one motion");
+            w.undo(1);
+            waitPage(0);
+            ensure(v->cursor == 2, "redo one motion");
+            w.changeZoom(3.7 / v->zoom);
+            waitPage(0);
+            drag({20, -24}, "370");
+            QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, pt({160, 133}));
+            ensure(w.inspector->isVisible(), "reselect");
+            w.color = QColor("#701080");
+            w.alpha->setValue(60);
+            w.content->setText("矩形批注");
+            QTest::mouseClick(w.apply, Qt::LeftButton);
+            waitPage(0);
+            auto m = v->visibleFrame(0)->marks.front();
+            qInfo() << "Mark after recolor" << m.note << m.color;
+            ensure(m.note == "矩形批注" && qAbs(m.color.alpha() - 153) < 2 && m.color.red() == 112,
+                   "change contents color opacity");
+            w.changeZoom(1.4 / v->zoom);
+            waitPage(0);
+            w.pageAction(PageOp::Rotate, 1);
+            waitPage(0);
+            v->horizontalScrollBar()->setValue(v->horizontalScrollBar()->maximum());
+            QTest::qWait(30);
+            drag({-26, 30}, "rotate");
+            auto frame = v->visibleFrame(0);
+            QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              pt(frame->display.map(frame->marks.first().box.center())));
+            QTest::mouseClick(w.del, Qt::LeftButton);
+            waitPage(0);
+            ensure(v->visibleFrame(0)->marks.isEmpty(), "delete after movement");
+            w.undo(-1);
+            waitPage(0);
+            ensure(v->visibleFrame(0)->marks.size() == 1, "undo deletion");
+            w.save(v, false);
+            w.closeTab(0);
+        } else if (app.arguments().contains("--math")) {
             auto path = folder + "/canvas-math.pdf";
             QDir().mkpath(folder);
             checkpoint(path, readLocal("source.pdf"));

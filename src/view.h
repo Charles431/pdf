@@ -50,6 +50,7 @@ class View : public QAbstractScrollArea {
     QList<Revision> history;
     int cursor = -1;
     quint64 saved = 0, serial = 0;
+    int pageRequests = 0, emptyPaints = 0;
     bool busy = false;
     bool dirty() const { return cursor >= 0 && history[cursor].id != saved; }
     Revision& rev() { return history[cursor]; }
@@ -77,7 +78,14 @@ class View : public QAbstractScrollArea {
     void clearSelection();
     void setTool(Tool t);
     Frame* visibleFrame(int i) const { return frames.object(i); }
-    void trim();
+    void trim(bool retain = true);
+    void stopInteraction();
+    Interaction layer;
+    bool moving = false;
+    bool replacing = false;
+    QPointF dragDelta;
+    int patches = 0;
+    void paintInteraction(QPainter& painter) const;
 
   protected:
     void paintEvent(QPaintEvent*) override;
@@ -90,6 +98,8 @@ class View : public QAbstractScrollArea {
 
   private:
     QCache<int, Frame> frames{80 * 1024};
+    QCache<int, QImage> prior{80 * 1024};
+    int interactionId = 0;
     QSet<int> pending, failed;
     int epoch = 0;
     std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);

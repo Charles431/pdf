@@ -179,7 +179,7 @@ void Studio::switchTab() {
             return;
         }
         saveProgress(previous);
-        previous->trim();
+        previous->trim(false);
     }
     previous = v;
     if (!v && fullscreen) {
@@ -382,6 +382,7 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
         [this, v, go, movedFrom](Revision rev, QString err) {
             v->busy = false;
             if (!err.isEmpty()) {
+                v->stopInteraction();
                 warn(err);
                 if (v == current())
                     message(tr2("未应用修改", "Changes not applied"));
@@ -437,7 +438,11 @@ void Studio::undo(int step) {
                 return;
             }
             v->history[qMax(next, v->cursor)].pages.apply(v->bookmarks, next > v->cursor);
-            v->showRevision(next, v->history[next].page);
+            const auto& transition = v->history[qMax(next, v->cursor)].pages;
+            v->showRevision(next, v->history[next].page,
+                            transition.delta || transition.moveTo >= 0 ||
+                                v->history[next].info.sizes != v->rev().info.sizes ||
+                                v->page != v->history[next].page);
             if (!v->dirty())
                 QFile::remove(v->recovery);
             updateTab(v);
