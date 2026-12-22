@@ -7,7 +7,8 @@
 | [Tesseract 5.5.6](https://github.com/tesseract-ocr/tesseract/tree/5.5.6) | Apache-2.0。由官方源码构建静态 LSTM 引擎，使用 C++ API 和本地图像，编入后台程序。 | licenses/tesseract/LICENSE |
 | [Leptonica 1.87.0](https://github.com/DanBloomberg/leptonica/tree/1.87.0) | BSD 两条款。以灰度像素输入，静态链接。 | licenses/leptonica/leptonica-license.txt |
 | [qpdf 12.4.4](https://github.com/qpdf/qpdf/releases/tag/v12.4.4) | Apache-2.0。使用官方 mingw64 发行包的 C API 和 qpdf30.dll 处理对象流、图像以及 OCR 资源。保留上游 NOTICE 和 OpenSSL、JPEG、zlib 许可材料。 | licenses/qpdf |
-| [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) | Apache-2.0，独立可选包，官方 chi_sim、eng 模型。 | PDFStudio-OCR-0.2.0/LICENSE |
+| [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) | Apache-2.0，完整版及独立可选包，官方 chi_sim、eng 模型。 | licenses/tessdata_fast/LICENSE 与 PDFStudio-OCR-0.3.0/LICENSE |
+| [Qt Print Support 6.10.3](https://doc.qt.io/qt-6/qtprintsupport-index.html) | 使用既有 Qt Base 内的 Qt6PrintSupport.dll，动态链接，选 LGPL-3.0-only。用于 Windows 打印对话框。许可、源码与替换方式同下。 | licenses/qt |
 | [Qt Base 6.10.3](https://doc.qt.io/qt-6.10/licensing.html) | 动态使用 LGPL-3.0-only 选项的 Qt Core、Gui、Widgets 及 qwindows、qjpeg、qico。Qt 自带的第三方代码按各自许可。未引入 Qt PDF、WebEngine 或需付费授权的模块。 | licenses/qt 包含 LGPL、GPL、Qt 许可目录、归属文件、构建选项、Qt Base SPDX 清单。清单覆盖上游整个基础包，实际安装范围以上述 DLL 为准。 |
 | [PDFium 161.0.8206.0](https://pdfium.googlesource.com/pdfium/+/refs/heads/main/LICENSE) | BSD 风格三条款及其子组件许可。使用 [bblanchon 的 8206 Windows x64 构建](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8206)，包装项目 MIT。V8、XFA 均关闭。 | licenses/pdfium 原样保留包装许可及 PDFium、FreeType、HarfBuzz、ICU、JPEG、OpenJPEG、PNG、zlib 等上游通告。 |
 | [MinGW-w64 GCC 13.1.0](https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html) | libgcc、libstdc++ 按 GPLv3 加 GCC Runtime Library Exception 3.1。MinGW-w64 运行时和 winpthreads 依各自宽松许可。 | licenses/gcc、licenses/mingw-w64、licenses/winpthreads |
@@ -15,6 +16,11 @@
 
 Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
 This software is based in part on the work of the Independent JPEG Group.
+
+## 0.3.0 新增使用范围
+
+- 数学解析及排版由本项目实现，无额外公式解释器、字体文件或网络依赖。Qt QRawFont 从本机白名单读取 Times New Roman、斜体、Segoe UI Symbol、等线等字形，按 OS/2 标志检查后生成文档中的矢量外观。正文仍用原字体子集链路。安装包不含 Windows 系统字体，不能从本程序许可推定任意第三方字体均可再分发。参阅 [Microsoft 字体使用与文档嵌入](https://learn.microsoft.com/en-us/typography/fonts/font-faq) 和 [fsType 规范](https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fstype)。
+- Qt Print Support 来自 scripts/deps.json 锁定的 6.10.3 归档。已核对该版本 qprinter.h 的 SPDX 可选许可和上游模块说明。DLL 的 SHA-256 为 BEF1D5AED0CF9EE50FEE48FB8484E130D65728E19138EA1CE005F88A3ACE5135。仅在组装本次发行包时验证，运行时不检查 DLL 摘要。保持动态替换，随附通告并配套提供对应 Qt 源码。没有引入 Qt PDF、WebEngine 或商业专用模块。
 
 ## Qt library replacement and source
 

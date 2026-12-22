@@ -4,7 +4,7 @@
 
 本项目以 Windows x64 为目标。基线为 Python 3.13 x64、PowerShell 7、CMake 4.5.1、Ninja 1.13.2、Qt Base 6.10.3 MinGW x64、MinGW-w64 GCC 13.1.0 POSIX SEH、无 V8/XFA 的 PDFium 161.0.8206.0。测试生成样本依赖 Windows 字体等线、微软雅黑和 Arial。Python 仅用于下载、测试与包装。建议工作目录使用较短路径。
 
-0.2.0 采用 Tesseract 5.5.6 的 LSTM 识别、Leptonica 1.87.0 和 qpdf 12.4.4。依赖安装脚本在项目内校验归档、构建静态识别引擎并使用 qpdf 的 MinGW 动态库。脚本会取得用于测试及独立打包的两份 tessdata_fast 语言模型。选择这一组合是为了复用 Qt 和 PDFium 的图像管道，支持 Windows CPU 离线部署，避免引入额外的推理服务和显卡运行库。没有进行各引擎间的精度排名。
+0.3.0 沿用 Tesseract 5.5.6 的 LSTM 识别、Leptonica 1.87.0 和 qpdf 12.4.4。依赖安装脚本在项目内校验归档、构建静态识别引擎并使用 qpdf 的 MinGW 动态库。脚本会取得用于测试及独立打包的两份 tessdata_fast 语言模型。选择这一组合是为了复用 Qt 和 PDFium 的图像管道，支持 Windows CPU 离线部署，避免引入额外的推理服务和显卡运行库。没有进行各引擎间的精度排名。
 
 在源码根目录执行以下命令。首次下载开发依赖需要联网，程序运行不需要网络。
 
@@ -16,18 +16,29 @@ pwsh -NoProfile -File scripts/build.ps1
 
 ```powershell
 pwsh -NoProfile -File scripts/build.ps1 -Offline -Destination build-release/second
-pwsh -NoProfile -File tests/native_smoke.ps1 -Package build-release/second/PDFStudio-0.2.0-win-x64
+pwsh -NoProfile -File tests/native_smoke.ps1 -Package build-release/second/PDFStudio-0.3.0-win-x64
 ```
 
--Offline 需要已准备好的依赖目录。脚本只改变当前进程环境。使用 -Deps、-Build 和 -Destination 可把依赖、构建和交付分离。本次工作区直接复用项目旁的 work。若在原工作区的源码目录继续开发，可执行下列命令。
+-Offline 需要已准备好的依赖目录。脚本只改变当前进程环境。使用 -Deps、-Build 和 -Destination 可把依赖、构建和交付分离。本机开发分支在独立工作区，继续复用 12 月 20 日的依赖。若两个日期目录位置不变，在本次源码根目录可执行下列命令。
 
 ```powershell
-pwsh -NoProfile -File scripts/build.ps1 -Offline -Deps ../../work -Build ../../work/release020 -SkipPackage
+$deps = (Resolve-Path '../../../../2026-12-20/c-pdf-windows-windows-pdf-pdf/work').Path
+$env:PATH = "$deps\poppler\poppler-26.09.0\Library\bin;$env:PATH"
+pwsh -NoProfile -File scripts/build.ps1 -Offline -Deps $deps -Build ../../work/release030 -SkipPackage
 ```
 
 固定归档、模型和通告的 URL 及 SHA-256 见 scripts/deps.json。开发包镜像有生命周期，建议维护者保存全部匹配归档。在线构建的 Python 直接依赖版本见 scripts/requirements.txt，传递依赖未全部锁定。构建可复现指能够构建和验证同一版本，链接时间戳、随机字体子集前缀和 PDF 元数据会使字节摘要变化。离线模式仍需要 Python 和预备好的 pkgs 目录。
 
 scripts/ocr-build.ps1 用五个编译任务构建 Leptonica 和 Tesseract。关闭了不需要的图像编解码器、训练、旧引擎、远程加载、OpenMP 和预编译头，在 MinGW 下使用普通头文件。此版 Leptonica 静态归档文件名带 .dll，链接后无需将它复制到程序目录。修改识别库版本或构建参数时，应更换依赖目录或同步更新脚本中的就绪标识并重建这两个库。
+
+## 0.3.0 的编辑与渲染
+
+- src/formula.cpp 负责识别分隔符、白名单数学语法、递归盒布局与 QRawFont 路径。公式相对第一行基线按 PDF 点计算，画布和写入共用布局。限制 4096 个 UTF-16 单元、递归深度 40、矩阵列数 32，路径元素、页界和嵌入标志均做检查。
+- src/edit.cpp 的 makeBlock 组装独立 Form，普通文字用原有 CID 子集，数学曲线为填充路径。顶层 StudioMath 标记包含可逆 UTF-8 JSON 的 Base64 数据和基线原点。src/document.cpp 将可识别的组合当成单个编辑对象，替换时从原列表移除。保留普通文字的描边、字距恢复和外部像素校验。
+- src/annotations.cpp 写入标准 FreeText、打印标志、DA 和带路径的正常外观流，按 PDFium 8206 的资源约定使用透明度。移动时更新 Rect、QuadPoints 或墨迹路径。便笺继续单独处理。
+- src/reader.cpp 的 isolate 用独立文档分别渲染局部背景和透明目标。src/view.cpp 只在拖动期间重绘原、新位置，不从 UI 线程调用 PDFium。视图代际和交互序号分别过滤旧回调。保留帧缓存上限 80 MiB，独立于原页面缓存。属性浮层不改变画布宽度。
+- src/textpanel.cpp 提供页内 QPlainTextEdit、源文区和浮动工具条。src/ruler.cpp 使用显示方向坐标画刻度和吸附线。src/print.cpp 通过串行任务逐页渲染屏幕预览和打印内容。工作进程参数末尾新增 studio-0.3.0。沿用程序目录内的绝对路径启动，两个 EXE 都含 0.3.0 版本资源。
+- 自动化新增 formulas、canvas_math、markup_drag、picture_clipboard 和 ruler_navigation。另运行 tests/verify_math.py，要求 pypdf 和 Pillow，检测到 Poppler 时做第二次独立渲染。tests/verify.py 为每次异常恢复提供隔离目录。测试仅生成合成文档，不访问个人 PDF。
 
 ## 模块边界
 
@@ -48,7 +59,7 @@ scripts/ocr-build.ps1 用五个编译任务构建 Leptonica 和 Tesseract。关�
 ### 重要约束
 
 1. 画布只接触值对象与图片，不持有 PDFium 指针。主线程在启动和退出时初始化和销毁库。所有文档操作由最大并行度为 1 的专用队列串行处理。工作线程可缓存最近一份只读文档。重建、撤销或切换标签后丢弃过期渲染。搜索每 8 页让出队列。
-2. 原始 PDF 点坐标与屏幕点坐标的关系从 FPDF_DeviceToPage 三点推导，覆盖 CropBox 和页面旋转。设备像素按高 DPI 放大。每页渲染不超过约 950 万像素，当前画布的缓存目标为 80 MiB，另有邻近缩略图。超大文件仍使用内存字节和完整修订快照。
+2. 原始 PDF 点坐标与屏幕点坐标的关系从 FPDF_DeviceToPage 三点推导，覆盖 CropBox 和页面旋转。设备像素按高 DPI 放大。每页渲染不超过约 950 万像素，当前画布的主缓存目标为 80 MiB，另有邻近缩略图。超大文件仍使用内存字节和完整修订快照。
 3. 每次修改对独立文档执行。常规西文字体的 ASCII 修改可以原对象写入。其他情况按白名单加载本机字体，用 Windows CreateFontPackage 生成子集，重建 name 表并修正校验和，为每个子集分配独立六字母标识。通过 FPDFText_LoadCidType2Font 和 FPDFText_SetCharcodes 显式构造 CIDToGIDMap 和 ToUnicode，避免不同子集相撞或空格丢失。替换时释放旧对象，并把新对象插到原列表位置。调用 FPDFPage_GenerateContent，然后完整保存到内存。
 4. 校验实际重开后的对象数、各文字对象内容、页面提取、删除位置是否残留旧文字和可见版面。对象边缘的自动分隔空白在比较时忽略，内部空白严格匹配。若替换内容包含旧词（例如增加后缀），原区域检查会跳过该子串。光栅对比按最长边 1200 像素，放宽编辑区周围 5 像素，区域外差异超过 60 个像素会回滚。这是启发式保护，不能证明所有图层或屏幕分辨率完全一致。
 5. 保存前写入恢复点，历史保留上限为 25 份或约 160 MiB，至少保留两份以便撤销。正式保存将数据写入目标旁临时文件，FlushFileBuffers 后关闭句柄，逐字节复读并尝试打开首尾页。覆盖原件前校验打开时的 SHA-256，复制备份，再调用 MoveFileExW。文件并发写入仍有时间窗口，网络共享和掉电不在已验证范围内。

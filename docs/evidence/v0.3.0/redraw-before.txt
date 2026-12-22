@@ -1,0 +1,8 @@
+PASS render page 1
+PASS annotation committed
+PASS render page 1
+COMMIT requests 1 empty paints 1
+PASS render page 1
+PICK requests 1 empty paints 1 zoom 2.03 1.49
+PASS created rectangle on complex background
+dialog 将在原目录保留 .bak 备份，然后替换原文件。继续吗？

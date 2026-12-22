@@ -1,0 +1,12 @@
+PASS all 9 entries of original 0.2.0 SHA256SUMS preserved
+PASS PDFStudio-0.3.0-win-x64.zip 28714471 bytes 227 files 68211149 uncompressed bytes; CRC and all bytes checked in 2 directories
+SHA256 242b40e0b048feebfac5b8ab1f011bfe5ecb60db738663889d1734477c3b4d18  PDFStudio-0.3.0-win-x64.zip
+PASS PDFStudio-OCR-0.3.0.zip 3712533 bytes 4 files 6593990 uncompressed bytes; CRC and all bytes checked in 1 directories
+SHA256 7739f115bbe4cce6e9b78d637fb83e0010ae30c1fa167330edb1e5dc5bc37b3c  PDFStudio-OCR-0.3.0.zip
+PASS matches Release PDFStudio.exe 8bda9636f1f36c851e71ceed022a32c9d3ccd85ff80eec3c1c0b111d746e6966
+PASS matches Release PDFStudioWorker.exe 1b8d457e46b4eb60cfb7180e01c3713700505fe7a1c02ca082234d028a1b63e0
+PASS matches Release qpdf30.dll 769601d4c617db6f7dba3f5368accf9cb63fe1d9e88e65765b2d7849f63814b2
+PASS identical model tessdata/chi_sim.traineddata
+PASS identical model tessdata/eng.traineddata
+PASS example 8 vector body Form objects, 8 printable FreeText vector appearances and searchable Chinese
+SHA256 5b628f37abf7aa1d1362ba0e6c6cbb09a6a280fb6fba8c33f1450adf65846b6e  PDFStudio-0.3.0-examples.pdf

@@ -1,12 +1,39 @@
-# v0.3.0 开发现场
+# PDF Studio 0.3.0 · 开发交接
 
-由 v0.2.0 的 3e291a2 继续。原始仓库与旧发行目录保留。本轮在独立分支 codex/v0.3.0 开发。
-基线独立 Release 重构建，4/4 CTest 通过。公式首轮 3/3 专项测试通过，含 8 组正文与 8 个 FreeText 矢量外观，闭环和 300 dpi 打印模式、Poppler 及 pypdf 验证。
-代码在 src/formula.cpp、edit.cpp、annotations.cpp、textpanel.cpp。批注拖动使用局部底图和透明前景，连续三组各 100 次移动中整页请求、空白帧均为 0。已复测 370% 与旋转页、改色及撤销。
-画布内 QPlainTextEdit、页内公式预览、原始文字真实替换、IME 组合事件、图片剪贴板与高 DPI 透明图回归通过。
-标尺在 src/ruler.cpp，已接入显示、拖线及吸附，测试见 ruler_navigation。剩余滚轮、完整回归与打包。
-在源码根目录运行 pwsh -NoProfile -File scripts/build.ps1 -Offline -Deps ../../../..\2026-12-20\c-pdf-windows-windows-pdf-pdf\work -Build ../../work/r3 -SkipPackage 复测。
-本机 work/baseline.log、work/p1.log 与 work/r3/fixtures 留有中间结果。
+2026-12-22，Windows 11 x64。本次从原仓库的 3e291a258d95776524aa029616b30fdc8bb29d18 克隆到独立目录，在本地分支 codex/v0.3.0 继续。当前源码根目录为本次工作区下的 outputs/PDFStudio。原仓库仍在 3e291a2，旧版 SHA-256 清单 9 项均一致。未向外发布。
+
+## 完成情况
+
+六项开发已写入 Windows x64 Release。原版本独立重建通过 4 组 CTest，本版本通过 9 组。完整便携包包含后台程序、中英文 OCR 模型、插件和许可。发行包解压后已在本机用 Windows 平台插件验证启动、退出和后台处理。源码包由本地 Git 已提交文件生成，不包含第三方 SDK 或个人文档。
+
+| 顺序 | 实现位置 | 关键回归 |
+|---|---|---|
+| 1 | ef8336d，src/formula.cpp、edit.cpp、annotations.cpp、document.cpp | 原文、正文和 FreeText 共享排版，8 组正文和 8 个批注保存重开，重新编辑及独立解析 |
+| 2 | 2f34c6f，src/reader.cpp、view.cpp | 局部底图和透明前景，三组各 100 次拖动事件没有整页渲染请求或空白占位绘制 |
+| 3 | 22fd5fe，src/textpanel.cpp、properties.cpp | 画布输入、光标、组合输入事件、浮动工具条，普通文字的拆分合并和回读验证 |
+| 4 | 62a7c5f，图片菜单与剪贴板事件 | 透明图片、高 DPI、删除恢复、图文混合剪贴板优先级 |
+| 5 | e879f36，src/ruler.cpp | 旋转与双页边界、参考线、基线吸附、滚动同步 |
+| 6 | be54294，src/view.cpp、interface.cpp | 去掉适应按钮，滚轮围绕指针缩放，中键和翻页保留 |
+
+后续提交 7781a99 补充自动折行、公式语法、打印和恢复测试隔离，7584ed4 完成主程序与后台版本、模型定位和包装。首选阅读 README.md、KNOWN_ISSUES.md、TEST_REPORT.md 及 docs/DEVELOPMENT.md。证据保存在 docs/evidence/v0.3.0。历史版本的数据仅供对照。
+
+## 继续开发
+
+若本机两处工作区的位置不变，可在本次源码根目录用 PowerShell 7 重建并复测。
+
+```powershell
+$deps = (Resolve-Path '../../../../2026-12-20/c-pdf-windows-windows-pdf-pdf/work').Path
+$env:PATH = "$deps\poppler\poppler-26.09.0\Library\bin;$env:PATH"
+pwsh -NoProfile -File scripts/build.ps1 -Offline -Deps $deps -Build ../../work/release030 -SkipPackage
+```
+
+新机器使用 `pwsh -NoProfile -File scripts/build.ps1` 准备依赖、运行测试并打包。重新发布时请指定新的 `-Destination`。源码根目录外的本地 work/release030/fixtures 有自动化生成的测试 PDF。work/unpacked 保存本版 ZIP 的解压验证副本。测试会生成和改写合成样本，不要在其中放个人文档。
+
+## 下一轮建议
+
+- 用真实 Windows 中文输入法选词、换候选和跨屏变更 DPI。用实体打印机核验出纸，补干净 Windows 镜像和复杂长文档持续拖动检查。
+- 扩充数学命令与自动识别反例。重点保留普通文字可提取、公式源文可回读和不支持输入的安全退出。继续测试连续空格的回读差异。
+- 当前未做签名、安装包或公开发布。遇到外部 PDF 生成器的特殊对象时先复现并保留保护检查。
 
 ---
 
