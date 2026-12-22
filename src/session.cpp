@@ -405,6 +405,7 @@ void Studio::mutation(View* v, std::function<QByteArray(const Source&)> op, int 
             v->showRevision(v->history.size() - 1, rev.page, go >= 0);
             updateTab(v);
             if (v == current()) {
+                finishText();
                 inspector->hide();
                 refreshSidebar();
                 message(tr2("已应用 · 恢复副本已更新 · Ctrl+S 保存",
@@ -441,6 +442,7 @@ void Studio::undo(int step) {
                 QFile::remove(v->recovery);
             updateTab(v);
             if (v == current()) {
+                finishText();
                 inspector->hide();
                 refreshSidebar();
                 message(tr2("已切换版本", "Revision restored"));
@@ -530,9 +532,10 @@ void Studio::extract(bool split) {
 bool Studio::save(View* v, bool as) {
     if (!v || !v->count() || v->busy)
         return false;
-    if (v == current() && inspector->isVisible() && (creating || draftValues != propertyValues())) {
-        warn(tr2("属性面板中有待应用的修改。先点击“应用修改”，或关闭属性面板放弃此次输入。",
-                 "Apply the pending properties first, or close the inspector to discard them."));
+    if (v == current() && ((editor && (creating || editor->modified())) ||
+                           (inspector->isVisible() && (creating || draftValues != propertyValues())))) {
+        warn(tr2("有待应用的修改。请先点击“应用”，或关闭编辑框放弃此次输入。",
+                 "Apply pending changes first or close the editor to discard them."));
         return false;
     }
     if (!as && !v->dirty() && !v->path.isEmpty()) {
@@ -601,6 +604,14 @@ bool Studio::save(View* v, bool as) {
     return true;
 }
 bool Studio::discardDraft() {
+    if (editor) {
+        if (editor->modified() &&
+            QMessageBox::question(
+                this, "PDF Studio", tr2("放弃尚未应用的文字修改？", "Discard unapplied text changes?"),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+            return false;
+        finishText();
+    }
     if (!inspector->isVisible() || (!creating && draftValues == propertyValues()))
         return true;
     if (QMessageBox::question(

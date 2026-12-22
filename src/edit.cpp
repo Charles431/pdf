@@ -1,4 +1,5 @@
 #include "tasks.h"
+#include "formula.h"
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -317,6 +318,72 @@ static bool closeColor(const QColor& a, const QColor& b) {
     return qAbs(a.red() - b.red()) <= 1 && qAbs(a.green() - b.green()) <= 1 &&
            qAbs(a.blue() - b.blue()) <= 1 && qAbs(a.alpha() - b.alpha()) <= 1;
 }
+// One marked Form is one editable unit. Its text runs have their own CID
+// font and ToUnicode. Only the formula ink is converted into vector curves.
+Obj makeBlock(FPDF_DOCUMENT dest, const Composition& layout, const Change& e, FS_MATRIX& m) {
+    auto ok = [](bool good) { check(good, "无法生成公式矢量对象。", "Could not create vector formula."); };
+    Doc donor(FPDF_CreateNewDocument());
+    auto rect = layout.box;
+    Page p(FPDFPage_New(donor.get(), 0, rect.width(), rect.height()));
+    ok(bool(p));
+    const auto c = e.color;
+    const float x = -rect.left(), y = rect.bottom();
+    QString text;
+    for (auto& r : layout.runs)
+        text += r.text;
+    Font embedded;
+    if (!text.isEmpty()) {
+        auto data = e.font.isEmpty() ? autoSubset({}, text) : subset(e.font, text);
+        QList<uint32_t> codes;
+        embedded = loadMapped(donor.get(), data, text, codes);
+        ok(bool(embedded));
+        int offset = 0;
+        for (auto& r : layout.runs) {
+            Obj obj(FPDFPageObj_CreateTextObj(donor.get(), embedded.get(), e.size));
+            ok(obj && FPDFText_SetCharcodes(obj.get(), codes.constData() + offset, r.text.size()) &&
+               FPDFPageObj_SetFillColor(obj.get(), c.red(), c.green(), c.blue(), c.alpha()));
+            place(p.get(), obj, FPDFPage_CountObjects(p.get()),
+                  {1, 0, 0, 1, float(x + r.origin.x()), float(y - r.origin.y())});
+            offset += r.text.size();
+        }
+    }
+    auto path = QTransform(1, 0, 0, -1, x, y).map(layout.math);
+    if (!path.isEmpty()) {
+        auto start = path.elementAt(0);
+        Obj obj(FPDFPageObj_CreateNewPath(start.x, start.y));
+        ok(bool(obj));
+        for (int i = 1; i < path.elementCount(); ++i) {
+            auto pt = path.elementAt(i);
+            if (pt.isMoveTo())
+                ok(FPDFPath_MoveTo(obj.get(), pt.x, pt.y));
+            else if (pt.isLineTo())
+                ok(FPDFPath_LineTo(obj.get(), pt.x, pt.y));
+            else if (pt.isCurveTo()) {
+                auto b = path.elementAt(++i), a = path.elementAt(++i);
+                ok(FPDFPath_BezierTo(obj.get(), pt.x, pt.y, b.x, b.y, a.x, a.y));
+            }
+        }
+        ok(FPDFPageObj_SetFillColor(obj.get(), c.red(), c.green(), c.blue(), c.alpha()) &&
+           FPDFPath_SetDrawMode(obj.get(), FPDF_FILLMODE_WINDING, false));
+        place(p.get(), obj, FPDFPage_CountObjects(p.get()), {1, 0, 0, 1, 0, 0});
+    }
+    ok(FPDFPage_GenerateContent(p.get()));
+    p.reset();
+    Handle<FPDF_XOBJECT, FPDF_CloseXObject> xo(FPDF_NewXObjectFromPage(dest, donor.get(), 0));
+    ok(bool(xo));
+    Obj obj(FPDF_NewFormObjectFromXObject(xo.get()));
+    ok(bool(obj));
+    auto tag = FPDFPageObj_AddMark(obj.get(), "StudioMath");
+    auto data = encodeStyle(e.text, e.font, e.size, e.color, e.mode, e.leading);
+    ok(tag &&
+       FPDFPageObjMark_SetBlobParam(dest, obj.get(), tag, "StudioSource",
+                                    reinterpret_cast<const unsigned char*>(data.constData()), data.size()) &&
+       FPDFPageObjMark_SetFloatParam(dest, obj.get(), tag, "OriginX", x) &&
+       FPDFPageObjMark_SetFloatParam(dest, obj.get(), tag, "OriginY", y));
+    m.e -= m.a * x + m.c * y;
+    m.f -= m.b * x + m.d * y;
+    return obj;
+}
 } // namespace
 QByteArray change(const Source& input, const Change& e) {
     Pdf pdf(input);
@@ -360,10 +427,15 @@ QByteArray change(const Source& input, const Change& e) {
     };
     auto m = old.m;
     auto stroke = old.stroke;
+    Composition layout;
+    if (e.op == Op::Replace || e.op == Op::Insert)
+        layout = compose(e.text, e.size, e.mode, e.font, e.leading);
     if (e.op == Op::Remove)
         remove();
     else if (e.op == Op::Transform) {
         check(e.scale >= .05 && e.scale <= 20, "缩放比例超出范围。", "Scale out of range.");
+        if (old.composed)
+            check(FPDFPageObj_GetMatrix(original, &m), "无法读取公式矩阵。", "Invalid formula matrix.");
         m.a *= e.scale;
         m.b *= e.scale;
         m.c *= e.scale;
@@ -392,48 +464,58 @@ QByteArray change(const Source& input, const Change& e) {
             m = upright(1, 1);
         m.e = e.pos.x();
         m.f = e.pos.y();
-        // Reuse unsubsetted standard font only for simple ASCII, otherwise embed
-        // a real TrueType subset with explicit CID and Unicode mappings.
-        bool standard = e.font.isEmpty() && !adding &&
-                        (old.font.startsWith("Helvetica") || old.font.startsWith("Times-") ||
-                         old.font.startsWith("Courier")) &&
-                        std::all_of(e.text.begin(), e.text.end(),
-                                    [](QChar c) { return c.unicode() >= 32 && c.unicode() < 127; });
-        Font embedded;
-        QList<uint32_t> codes;
-        FPDF_PAGEOBJECT target = original;
-        Obj created;
-        if (!standard) {
-            auto data = e.font.isEmpty() ? autoSubset(old.font, e.text) : subset(e.font, e.text);
-            embedded = loadMapped(pdf.doc.get(), data, e.text, codes);
-            check(bool(embedded), "字体嵌入失败。", "Could not embed font.");
-            created.reset(FPDFPageObj_CreateTextObj(pdf.doc.get(), embedded.get(), e.size));
-            target = created.get();
-        }
-        check(target && FPDFTextObj_SetFontSize(target, e.size) &&
-                  (standard ? FPDFText_SetText(target, wide(e.text))
-                            : FPDFText_SetCharcodes(target, codes.constData(), codes.size())) &&
-                  FPDFPageObj_SetFillColor(target, e.color.red(), e.color.green(), e.color.blue(),
-                                           e.color.alpha()),
-              "无法写入文字，请更换字体。", "Cannot write text. Try another font.");
-        if (stroke) {
-            // Link matching colors for faux bold. Preserve contrasting outlines.
-            if (stroke->color == old.color)
-                stroke->color = e.color;
-            restoreStroke(target, *stroke);
-        }
-        if (created) {
+        if (layout.rich) {
+            auto block = makeBlock(pdf.doc.get(), layout, e, m);
             if (!adding)
                 remove();
-            place(p.get(), created, idx, m);
+            place(p.get(), block, idx, m);
             expected.append(Object{idx, FPDF_PAGEOBJ_TEXT, e.text});
-            std::sort(expected.begin(), expected.end(),
-                      [](const Object& a, const Object& b) { return a.index < b.index; });
+            std::sort(expected.begin(), expected.end(), [](auto& a, auto& b) { return a.index < b.index; });
+            stroke.reset();
         } else {
-            check(FPDFPageObj_SetMatrix(target, &m), "文字定位失败。", "Text positioning failed.");
-            for (auto& o : expected)
-                if (o.index == idx)
-                    o.text = e.text;
+            // Reuse unsubsetted standard font only for simple ASCII, otherwise embed
+            // a real TrueType subset with explicit CID and Unicode mappings.
+            bool standard = e.font.isEmpty() && !adding && !old.composed &&
+                            (old.font.startsWith("Helvetica") || old.font.startsWith("Times-") ||
+                             old.font.startsWith("Courier")) &&
+                            std::all_of(e.text.begin(), e.text.end(),
+                                        [](QChar c) { return c.unicode() >= 32 && c.unicode() < 127; });
+            Font embedded;
+            QList<uint32_t> codes;
+            FPDF_PAGEOBJECT target = original;
+            Obj created;
+            if (!standard) {
+                auto data = e.font.isEmpty() ? autoSubset(old.font, e.text) : subset(e.font, e.text);
+                embedded = loadMapped(pdf.doc.get(), data, e.text, codes);
+                check(bool(embedded), "字体嵌入失败。", "Could not embed font.");
+                created.reset(FPDFPageObj_CreateTextObj(pdf.doc.get(), embedded.get(), e.size));
+                target = created.get();
+            }
+            check(target && FPDFTextObj_SetFontSize(target, e.size) &&
+                      (standard ? FPDFText_SetText(target, wide(e.text))
+                                : FPDFText_SetCharcodes(target, codes.constData(), codes.size())) &&
+                      FPDFPageObj_SetFillColor(target, e.color.red(), e.color.green(), e.color.blue(),
+                                               e.color.alpha()),
+                  "无法写入文字，请更换字体。", "Cannot write text. Try another font.");
+            if (stroke) {
+                // Link matching colors for faux bold. Preserve contrasting outlines.
+                if (stroke->color == old.color)
+                    stroke->color = e.color;
+                restoreStroke(target, *stroke);
+            }
+            if (created) {
+                if (!adding)
+                    remove();
+                place(p.get(), created, idx, m);
+                expected.append(Object{idx, FPDF_PAGEOBJ_TEXT, e.text});
+                std::sort(expected.begin(), expected.end(),
+                          [](const Object& a, const Object& b) { return a.index < b.index; });
+            } else {
+                check(FPDFPageObj_SetMatrix(target, &m), "文字定位失败。", "Text positioning failed.");
+                for (auto& o : expected)
+                    if (o.index == idx)
+                        o.text = e.text;
+            }
         }
     }
     check(FPDFPage_GenerateContent(p.get()), "页面内容流重建失败。", "Cannot regenerate content stream.");
@@ -475,8 +557,19 @@ QByteArray change(const Source& input, const Change& e) {
     check(foundTarget, "无法确认目标对象位置，修改已取消。",
           "Could not verify the target object after reopening.");
     if (e.op == Op::Insert || e.op == Op::Replace) {
-        check(compact(pageText(result.get())).contains(compact(e.text)), "新文字无法从页面提取，修改已取消。",
-              "New text failed extraction.");
+        auto extracted = compact(pageText(result.get()));
+        if (layout.rich) {
+            for (const auto& r : layout.runs)
+                check(extracted.contains(compact(r.text)), "公式旁的文字无法回读。",
+                      "Prose failed extraction.");
+            auto found =
+                std::find_if(actual.cbegin(), actual.cend(), [&](const Object& x) { return x.index == idx; });
+            check(found != actual.cend() && found->composed && found->text == e.text &&
+                      qAbs(found->m.e - e.pos.x()) + qAbs(found->m.f - e.pos.y()) < .03,
+                  "重开后公式源文或定位不符。", "Formula source or placement changed.");
+        } else
+            check(extracted.contains(compact(e.text)), "新文字无法从页面提取，修改已取消。",
+                  "New text failed extraction.");
     }
     // An overlapping, independently encoded text layer can survive removal
     // of the visible object. Check the original region, not the whole page.
@@ -534,8 +627,8 @@ QByteArray reshapeText(const Source& input, int pageIndex, int index, int splitA
     const Object first = expected[slot];
     auto get = [&](const Object& item) {
         Run r = sourceRuns.value(item.index);
-        check(item.kind == FPDF_PAGEOBJ_TEXT && item.reason.isEmpty() && r.usable && !r.x.empty() &&
-                  r.text.trimmed() == item.text.trimmed() && r.text.size() <= 4096,
+        check(!item.composed && item.kind == FPDF_PAGEOBJ_TEXT && item.reason.isEmpty() && r.usable &&
+                  !r.x.empty() && r.text.trimmed() == item.text.trimmed() && r.text.size() <= 4096,
               "当前对象的字形与文字无法逐一对应。", "Each character needs a distinct glyph position.");
         return r;
     };

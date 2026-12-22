@@ -122,6 +122,7 @@ void Studio::setTool(Tool t) {
     case Tool::Pick:
         info = tr2("点击批注查看、修改或删除", "Click a markup to inspect, edit or remove it");
         break;
+    case Tool::FreeText:
     case Tool::Note:
     case Tool::Text:
     case Tool::Picture:
@@ -184,7 +185,27 @@ void Studio::gesture(View* v, Tool t, int page, const QPolygonF& pts) {
             return;
         }
         draft = {Op::Replace, page, obj.index, obj.text, {}, obj.size, obj.color, {obj.m.e, obj.m.f}};
-        inspectSelection(v, false, false);
+        if (obj.kind == FPDF_PAGEOBJ_TEXT) {
+            if (obj.composed) {
+                draft.font = obj.font;
+                draft.mode = obj.mode;
+                draft.leading = obj.leading;
+            }
+            startText(v, false, false);
+        } else
+            inspectSelection(v, false, false);
+        return;
+    }
+    if (t == Tool::FreeText || (t == Tool::Pick && v->marked.type == FPDF_ANNOT_FREETEXT)) {
+        if (t == Tool::FreeText) {
+            v->marked = Mark{-1, FPDF_ANNOT_FREETEXT, {}, QColor(13, 104, 99)};
+            v->marked.anchor = pt;
+        }
+        const auto& m = v->marked;
+        draft = {Op::Insert, page, m.index, m.note, m.font, m.size, m.color, m.anchor};
+        draft.mode = m.mode;
+        draft.leading = m.leading;
+        startText(v, true, t == Tool::FreeText);
         return;
     }
     if (t == Tool::Pick || t == Tool::Note) {
@@ -214,7 +235,10 @@ void Studio::gesture(View* v, Tool t, int page, const QPolygonF& pts) {
             draft.image = pendingImage;
             draft.width = t == Tool::Signature ? 112 : 180;
         }
-        inspectSelection(v, false, true);
+        if (draft.op == Op::Image)
+            inspectSelection(v, false, true);
+        else
+            startText(v, false, true);
         return;
     }
     if (QLineF(pt, end).length() < 2 && t != Tool::Ink)
@@ -318,22 +342,22 @@ QVariantList Studio::propertyValues() const {
 }
 void Studio::restructure(bool merge) {
     auto v = ready();
-    if (!v || !inspector->isVisible() || creating || editMark || v->selected.kind != FPDF_PAGEOBJ_TEXT) {
+    if (!v || !editor || creating || editMark || v->selected.kind != FPDF_PAGEOBJ_TEXT) {
         warn(tr2("请先在编辑模式下选中一段原文。", "Select an existing text object first."));
         return;
     }
-    if (draftValues != propertyValues()) {
+    if (editor->modified()) {
         warn(tr2("请先应用当前属性修改。", "Apply pending property changes first."));
         return;
     }
     int cut = 0;
     double leading = 0;
     if (!merge) {
-        cut = content->cursorPosition();
-        if (content->hasSelectedText() || cut <= 0 || cut >= content->text().size()) {
-            warn(tr2("请先在右侧“内容”框内点击要拆分的位置。",
-                     "Click between characters in the Text field first."));
-            content->setFocus();
+        cut = editor->input->textCursor().position();
+        if (editor->input->textCursor().hasSelection() || cut <= 0 ||
+            cut >= editor->input->toPlainText().size()) {
+            warn(tr2("请在画布内点击要拆分的位置。", "Click between characters in the Text field first."));
+            editor->input->setFocus();
             return;
         }
         bool ok = false;
@@ -349,6 +373,10 @@ void Studio::restructure(bool merge) {
     });
 }
 void Studio::applyEdit(bool erase) {
+    if (editor) {
+        commitText(erase);
+        return;
+    }
     auto v = ready();
     if (!v || !inspector->isVisible() || (creating && erase) || v->selectionPage != draft.page)
         return;

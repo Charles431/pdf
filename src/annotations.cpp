@@ -1,4 +1,5 @@
 #include "features.h"
+#include "formula.h"
 #include <cmath>
 namespace studio {
 namespace {
@@ -12,6 +13,7 @@ QString get(FPDF_ANNOTATION a, const char* key) {
 }
 bool supported(int type) {
     switch (type) {
+    case FPDF_ANNOT_FREETEXT:
     case FPDF_ANNOT_TEXT:
     case FPDF_ANNOT_INK:
     case FPDF_ANNOT_SQUARE:
@@ -41,6 +43,19 @@ QList<Mark> marks(FPDF_PAGE p) {
         FPDFAnnot_GetColor(a.get(), FPDFANNOT_COLORTYPE_Color, &red, &g, &b, &alpha);
         m.color = QColor(red, g, b, alpha);
         m.arrow = get(a.get(), "PSArrow") == "1";
+        m.owned = get(a.get(), "PSOwner") == "PDFStudio1";
+        if (type == FPDF_ANNOT_FREETEXT) {
+            Object block;
+            if (!m.owned || !decodeStyle(get(a.get(), "PSStyle").toLatin1(), block))
+                continue;
+            m.note = block.text;
+            m.color = block.color;
+            m.font = block.font;
+            m.size = block.size;
+            m.mode = block.mode;
+            m.leading = block.leading;
+            m.anchor = {get(a.get(), "PSX").toDouble(), get(a.get(), "PSY").toDouble()};
+        }
         list.append(m);
     }
     return list;
@@ -57,10 +72,45 @@ QByteArray annotate(const Source& src, int page, const Mark& m, bool erase) {
               !(FPDFAnnot_GetFlags(a.get()) & (FPDF_ANNOT_FLAG_LOCKED | FPDF_ANNOT_FLAG_READONLY | (1 << 9))),
           "批注被锁定或无法创建。", "Annotation locked or unavailable.");
     auto ok = [](bool b) { check(b, "写入批注失败。", "Cannot write annotation."); };
+    if (existing && m.type == FPDF_ANNOT_FREETEXT)
+        ok(get(a.get(), "PSOwner") == "PDFStudio1");
     if (erase) {
         a.reset();
         ok(FPDFPage_RemoveAnnot(p.get(), m.index));
         --n;
+    } else if (m.type == FPDF_ANNOT_FREETEXT) {
+        if (!existing)
+            ++n;
+        auto layout = compose(m.note, m.size, m.mode, m.font, m.leading);
+        auto view = toDisplay(p.get());
+        auto at = view.map(m.anchor);
+        auto pageRect = QRectF(0, 0, FPDF_GetPageWidthF(p.get()), FPDF_GetPageHeightF(p.get()));
+        auto local = layout.box.translated(at);
+        check(pageRect.adjusted(-2, -2, 2, 2).contains(local), "文本框超出页面。", "Text box outside page.");
+        auto box = view.inverted().mapRect(local);
+        FS_RECTF r{float(box.left()), float(box.bottom()), float(box.right()), float(box.top())};
+        auto path = view.inverted().map(layout.outlines().translated(at));
+        auto stream = pathStream(path, m.color);
+        if (existing)
+            ok(FPDFAnnot_SetAP(a.get(), FPDF_ANNOT_APPEARANCEMODE_NORMAL, nullptr));
+        ok(FPDFAnnot_SetRect(a.get(), &r));
+        ok(FPDFAnnot_SetFlags(a.get(), FPDF_ANNOT_FLAG_PRINT));
+        ok(FPDFAnnot_SetColor(a.get(), FPDFANNOT_COLORTYPE_Color, m.color.red(), m.color.green(),
+                              m.color.blue(), m.color.alpha()));
+        auto put = [&](const char* key, QString value) {
+            ok(FPDFAnnot_SetStringValue(a.get(), key, wide(value)));
+        };
+        put("PSOwner", "PDFStudio1");
+        put("PSStyle", QString::fromLatin1(encodeStyle(m.note, m.font, m.size, m.color, m.mode, m.leading)));
+        put("PSX", QString::number(m.anchor.x(), 'f', 5));
+        put("PSY", QString::number(m.anchor.y(), 'f', 5));
+        put("DA", QString("/Helv %1 Tf %2 %3 %4 rg")
+                      .arg(m.size)
+                      .arg(m.color.redF())
+                      .arg(m.color.greenF())
+                      .arg(m.color.blueF()));
+        put("Contents", m.note);
+        ok(FPDFAnnot_SetAP(a.get(), FPDF_ANNOT_APPEARANCEMODE_NORMAL, wide(stream)));
     } else {
         if (!existing) {
             ++n;
@@ -112,6 +162,14 @@ QByteArray annotate(const Source& src, int page, const Mark& m, bool erase) {
     if (!erase) {
         Annot saved(FPDFPage_GetAnnot(vp.get(), existing ? m.index : n - 1));
         ok(saved && get(saved.get(), "Contents") == m.note && FPDFAnnot_GetSubtype(saved.get()) == m.type);
+    }
+    if (!erase && m.type == FPDF_ANNOT_FREETEXT) {
+        auto saved = marks(vp.get());
+        auto it = std::find_if(saved.cbegin(), saved.cend(),
+                               [&](const Mark& item) { return item.index == (existing ? m.index : n - 1); });
+        ok(it != saved.cend() && it->note == m.note && it->mode == m.mode);
+        Annot ann(FPDFPage_GetAnnot(vp.get(), it->index));
+        ok(FPDFAnnot_HasKey(ann.get(), "AP") && (FPDFAnnot_GetFlags(ann.get()) & FPDF_ANNOT_FLAG_PRINT));
     }
     return bytes;
 }

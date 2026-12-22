@@ -1,5 +1,6 @@
 #pragma once
 #include "view.h"
+#include "textpanel.h"
 #include <QtWidgets>
 namespace studio {
 class BatchDialog;
@@ -18,6 +19,10 @@ class PageList : public QListWidget {
 class Studio : public QMainWindow {
   public:
     explicit Studio(QString dataFolder = {});
+    QPointer<TextPanel> editor;
+    void finishText();
+    void startText(View* v, bool mark, bool fresh);
+    void commitText(bool erase);
     QTabWidget* tabs;
     QTabBar *sections, *sideTabs;
     QWidget *top, *sidebar, *inspector, *home, *footer;

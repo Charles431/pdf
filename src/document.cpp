@@ -1,4 +1,4 @@
-#include "document.h"
+#include "formula.h"
 #include <cmath>
 #include <QSet>
 namespace studio {
@@ -24,7 +24,7 @@ Page Pdf::page(int i) const {
     check(bool(p), "页面加载失败。", "Cannot load this page.");
     return p;
 }
-QImage Pdf::render(int i, QSize sz, bool annots) const {
+QImage Pdf::render(int i, QSize sz, bool annots, bool printing) const {
     auto p = page(i);
     check(sz.width() > 0 && sz.height() > 0 && qint64(sz.width()) * sz.height() <= 16000000,
           "页面渲染尺寸异常。", "Invalid render dimensions.");
@@ -34,7 +34,8 @@ QImage Pdf::render(int i, QSize sz, bool annots) const {
     Handle<FPDF_BITMAP, FPDFBitmap_Destroy> bitmap(
         FPDFBitmap_CreateEx(sz.width(), sz.height(), FPDFBitmap_BGRx, out.bits(), out.bytesPerLine()));
     check(bool(bitmap), "位图创建失败。", "Bitmap allocation failed.");
-    FPDF_RenderPageBitmap(bitmap.get(), p.get(), 0, 0, sz.width(), sz.height(), 0, annots ? FPDF_ANNOT : 0);
+    FPDF_RenderPageBitmap(bitmap.get(), p.get(), 0, 0, sz.width(), sz.height(), 0,
+                          (annots ? FPDF_ANNOT : 0) | (printing ? FPDF_PRINTING : 0));
     return out;
 }
 struct Writer : FPDF_FILEWRITE {
@@ -122,6 +123,26 @@ QList<Object> objects(FPDF_PAGE p) {
     for (int i = 0; i < FPDFPage_CountObjects(p); ++i) {
         auto o = FPDFPage_GetObject(p, i);
         int type = FPDFPageObj_GetType(o);
+        if (type == FPDF_PAGEOBJ_FORM) {
+            Object block;
+            block.index = i;
+            block.kind = FPDF_PAGEOBJ_TEXT;
+            block.box = bounds(o);
+            auto& m = block.m;
+            if (!FPDFPageObj_GetMatrix(o, &m) || !readComposition(o, block))
+                continue;
+            float x = 0, y = 0;
+            auto mark = FPDFPageObj_GetMark(o, 0);
+            if (!FPDFPageObjMark_GetParamFloatValue(mark, "OriginX", &x) ||
+                !FPDFPageObjMark_GetParamFloatValue(mark, "OriginY", &y) ||
+                !std::isfinite(x + y + m.a + m.b + m.c + m.d + m.e + m.f) || m.a * m.d - m.b * m.c <= 1.e-6 ||
+                FPDFClipPath_CountPaths(FPDFPageObj_GetClipPath(o)) > 0)
+                continue;
+            m.e += m.a * x + m.c * y;
+            m.f += m.b * x + m.d * y;
+            result.append(block);
+            continue;
+        }
         if (type != FPDF_PAGEOBJ_TEXT && type != FPDF_PAGEOBJ_IMAGE)
             continue;
         Object item;

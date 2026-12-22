@@ -45,6 +45,8 @@ if (!$SkipTests) {
     Confirm-ToolSuccess
     python "$Root\tests\verify.py" $Build
     Confirm-ToolSuccess
+    python "$Root\tests\verify_math.py" $Build
+    Confirm-ToolSuccess
     python "$Root\tests\verify_tasks.py" $Build $Deps
     Confirm-ToolSuccess
 }

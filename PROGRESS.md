@@ -1,3 +1,13 @@
+# v0.3.0 开发现场
+
+由 v0.2.0 的 3e291a2 继续。原始仓库与旧发行目录保留。本轮在独立分支 codex/v0.3.0 开发。
+基线独立 Release 重构建，4/4 CTest 通过。公式首轮 3/3 专项测试通过，含 8 组正文与 8 个 FreeText 矢量外观，闭环和 300 dpi 打印模式、Poppler 及 pypdf 验证。
+代码在 src/formula.cpp、edit.cpp、annotations.cpp、textpanel.cpp。接下来依序处理批注拖动、页内输入、剪贴板、标尺、滚轮及完整发布。
+在源码根目录运行 pwsh -NoProfile -File scripts/build.ps1 -Offline -Deps ../../../..\2026-12-20\c-pdf-windows-windows-pdf-pdf\work -Build ../../work/r3 -SkipPackage 复测。
+本机 work/baseline.log、work/p1.log 与 work/r3/fixtures 留有中间结果。
+
+---
+
 # 开发进度 · v0.2.0
 
 2026-12-22，Windows x64 Release。基于 0.1.1 增量开发。优先阅读 README.md、CHANGELOG.md、KNOWN_ISSUES.md、TEST_REPORT.md、docs/DEVELOPMENT.md 和 THIRD_PARTY.md。源码状态由本地 Git 管理。

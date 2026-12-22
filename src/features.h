@@ -28,6 +28,12 @@ struct Mark {
     QString note;
     QPolygonF stroke;
     bool arrow = false;
+    float size = 16;
+    QString font;
+    MathMode mode = MathMode::Auto;
+    QPointF anchor;
+    double leading = 0;
+    bool owned = false;
 };
 struct Frame {
     QImage pixels;

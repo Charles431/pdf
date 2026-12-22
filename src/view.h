@@ -16,6 +16,7 @@ enum class Tool {
     Watermark,
     Pick,
     Note,
+    FreeText,
     Highlight,
     Underline,
     Strike,

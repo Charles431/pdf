@@ -57,7 +57,7 @@ struct Pdf {
     explicit Pdf(Source data);
     Page page(int i) const;
     void editable() const;
-    QImage render(int i, QSize sz, bool annots = true) const;
+    QImage render(int i, QSize sz, bool annots = true, bool printing = false) const;
 };
 QByteArray serialize(FPDF_DOCUMENT d);
 QString objectText(FPDF_PAGEOBJECT o, FPDF_TEXTPAGE t);
@@ -72,6 +72,7 @@ struct TextStroke {
     int cap = 0;
     bool operator==(const TextStroke&) const = default;
 };
+enum class MathMode { Auto, Plain, Formula };
 struct Object {
     int index = -1, kind = 0;
     QString text, font, reason;
@@ -80,6 +81,9 @@ struct Object {
     FS_MATRIX m{};
     QRectF box;
     std::optional<TextStroke> stroke;
+    bool composed = false;
+    MathMode mode = MathMode::Auto;
+    double leading = 0;
 };
 QList<Object> objects(FPDF_PAGE p);
 enum class Op { Replace, Insert, Remove, Transform, Image };
@@ -93,6 +97,8 @@ struct Change {
     double scale = 1;
     QImage image;
     double width = 160;
+    MathMode mode = MathMode::Auto;
+    double leading = 0;
 };
 QByteArray change(const Source& input, const Change& edit);
 // splitAt == 0 joins the following aligned run. Leading is in local text points.

@@ -70,7 +70,74 @@ int main(int argc, char** argv) {
                   "render page " + QString::number(page + 1));
             QTest::qWait(100);
         };
-        if (app.arguments().contains("--batch")) {
+        if (app.arguments().contains("--math")) {
+            auto path = folder + "/canvas-math.pdf";
+            QDir().mkpath(folder);
+            checkpoint(path, readLocal("source.pdf"));
+            w.openFile(path);
+            waitPage(0);
+            auto v = w.ready();
+            auto at = [&](QPointF p) {
+                return (v->layoutPages[0].topLeft() + v->visibleFrame(0)->display.map(p) * v->zoom -
+                        QPointF(v->horizontalScrollBar()->value(), v->verticalScrollBar()->value()))
+                    .toPoint();
+            };
+            auto pick = [&](Tool tool, QPointF pos) {
+                w.sections->setCurrentIndex(tool == Tool::Pick || tool == Tool::FreeText ? 3 : 2);
+                w.setTool(tool);
+                QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, at(pos));
+                ensure(w.editor && w.editor->isVisible(), "click text target");
+            };
+            auto paste = [&](QString text) {
+                auto in = w.editor->input;
+                QApplication::clipboard()->setText(text);
+                QTest::keyClick(in, Qt::Key_A, Qt::ControlModifier);
+                QTest::keyClick(in, Qt::Key_V, Qt::ControlModifier);
+                ensure(in->toPlainText() == text, "source preserved");
+            };
+            auto done = [&] {
+                ensure(w.editor->valid && !w.editor->layoutData.math.isEmpty(), "live math preview");
+                QTest::mouseClick(w.editor->accept, Qt::LeftButton);
+                waitPage(0);
+                ensure(!w.editor && unexpected.isEmpty(), "apply checked revision");
+            };
+            pick(Tool::Edit, {90, 599});
+            paste("$$\\frac{x}$$");
+            ensure(!w.editor->valid && w.editor->feedback->isVisible() && !v->dirty(),
+                   "invalid syntax retained");
+            paste(R"(方程 \(x^2=9\))");
+            w.grab().save("math-live.png");
+            done();
+            pick(Tool::Text, {55, 476});
+            paste(R"($$x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$$)");
+            done();
+            pick(Tool::FreeText, {308, 607});
+            paste(R"(备注 $\alpha + \beta$)");
+            done();
+            ensure(v->history.size() == 4 && v->visibleFrame(0)->marks.size() == 1, "3 changes");
+            w.undo(-1);
+            waitPage(0);
+            ensure(v->visibleFrame(0)->marks.empty(), "undo FreeText");
+            w.undo(1);
+            waitPage(0);
+            ensure(v->visibleFrame(0)->marks.size() == 1, "redo FreeText");
+            ensure(w.save(v, false), "save math");
+            w.closeTab(0);
+            w.openFile(path);
+            waitPage(0);
+            v = w.ready();
+            pick(Tool::Edit, v->visibleFrame(0)->items.at(1).box.center());
+            ensure(w.editor->input->toPlainText().startsWith("方程"), "reopen body source");
+            paste("计算 $x^3$");
+            done();
+            pick(Tool::Pick, v->visibleFrame(0)->marks.front().box.center());
+            ensure(w.editor->input->toPlainText().startsWith("备注"), "reopen note source");
+            paste("第二次 $x_1$");
+            done();
+            ensure(w.save(v, false) && unexpected.isEmpty(), "save second edits");
+            w.grab().save("math-final.png");
+            w.closeTab(0);
+        } else if (app.arguments().contains("--batch")) {
             QTemporaryDir output(QDir::currentPath() + "/队列验证-XXXXXX");
             ensure(output.isValid(), "batch staging folder");
             auto models = output.filePath("语言模型");
@@ -189,7 +256,8 @@ int main(int argc, char** argv) {
                                                                             v->verticalScrollBar()->value());
                         auto pt = origin + frame->display.map(item.box.center()) * v->zoom;
                         QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, pt.toPoint());
-                        ensure(w.inspector->isVisible() && w.content->text().trimmed() == phrase,
+                        ensure(w.editor && w.editor->isVisible() && !w.inspector->isVisible() &&
+                                   w.editor->input->toPlainText().trimmed() == phrase,
                                "select rotated run");
                         return;
                     }
@@ -198,14 +266,19 @@ int main(int argc, char** argv) {
             w.sections->setCurrentIndex(2);
             pick("年度分析，原始文字。");
             waitPage(0);
-            w.content->setText("保留未应用输入");
+            w.editor->input->setPlainText("保留未应用输入");
             cancelDraft = true;
             w.sections->setCurrentIndex(1);
-            ensure(!cancelDraft && w.inspector->isVisible() && w.content->text() == "保留未应用输入" &&
+            ensure(!cancelDraft && w.editor && w.editor->isVisible() && !w.inspector->isVisible() &&
+                       w.editor->input->toPlainText() == "保留未应用输入" &&
                        w.sections->currentIndex() == 2 && !v->dirty(),
                    "cancel tool switch preserves unapplied draft");
-            w.content->setText("年度分析，原始文字。");
-            w.content->setCursorPosition(2);
+            w.editor->input->setPlainText("年度分析，原始文字。");
+            {
+                auto cursor = w.editor->input->textCursor();
+                cursor.setPosition(2);
+                w.editor->input->setTextCursor(cursor);
+            }
             QTimer::singleShot(75, []() {
                 if (auto dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget()))
                     dlg->accept();
@@ -268,13 +341,15 @@ int main(int argc, char** argv) {
             ensure(v->viewport()->rect().contains(hit),
                    QString("title visible before click at %1% zoom").arg(qRound(v->zoom * 100)));
             QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, hit);
-            ensure(w.inspector->isVisible() && w.content->text().trimmed() == old, "click opens properties");
+            ensure(w.editor && w.editor->isVisible() && !w.inspector->isVisible() &&
+                       w.editor->input->toPlainText().trimmed() == old,
+                   "click opens canvas editor");
             waitPage(0);
             w.grab().save(folder + "/stroke-edit.png");
             QApplication::clipboard()->setText(replacement);
-            QTest::keyClick(w.content, Qt::Key_A, Qt::ControlModifier);
-            QTest::keyClick(w.content, Qt::Key_V, Qt::ControlModifier);
-            QTest::mouseClick(w.apply, Qt::LeftButton);
+            QTest::keyClick(w.editor->input, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(w.editor->input, Qt::Key_V, Qt::ControlModifier);
+            QTest::mouseClick(w.editor->accept, Qt::LeftButton);
             waitPage(0);
             ensure(v->dirty() && unexpected.isEmpty(), "outlined edit applied");
             QTest::keyClick(v, Qt::Key_Z, Qt::ControlModifier);
@@ -354,13 +429,15 @@ int main(int argc, char** argv) {
                 return (origin + v->visibleFrame(0)->display.map(p) * v->zoom).toPoint();
             };
             QTest::mouseClick(v->viewport(), Qt::LeftButton, Qt::NoModifier, point({90, 599}));
-            ensure(w.inspector->isVisible() && w.content->text() == "Original 2026", "click existing text");
+            ensure(w.editor && w.editor->isVisible() && !w.inspector->isVisible() &&
+                       w.editor->input->toPlainText() == "Original 2026",
+                   "click existing text");
             waitPage(0);
             w.grab().save("edit.png");
             QApplication::clipboard()->setText("财务报告 98");
-            QTest::keyClick(w.content, Qt::Key_A, Qt::ControlModifier);
-            QTest::keyClick(w.content, Qt::Key_V, Qt::ControlModifier);
-            QTest::mouseClick(w.apply, Qt::LeftButton);
+            QTest::keyClick(w.editor->input, Qt::Key_A, Qt::ControlModifier);
+            QTest::keyClick(w.editor->input, Qt::Key_V, Qt::ControlModifier);
+            QTest::mouseClick(w.editor->accept, Qt::LeftButton);
             until([&] { return !v->busy; }, "finish edit");
             waitPage(0);
             ensure(v->dirty() && QFileInfo::exists(v->recovery), "dirty and checkpoint present");

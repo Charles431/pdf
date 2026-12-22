@@ -4,6 +4,7 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     app.setOrganizationName("PDFStudioOpen");
     app.setApplicationName("PDF Studio");
+    app.setApplicationVersion("0.3.0");
     app.setStyle("Fusion");
     app.setWindowIcon(QIcon(":/studio.ico"));
     english = QSettings().value("english", false).toBool();

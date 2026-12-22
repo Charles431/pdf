@@ -109,7 +109,7 @@ void Studio::setupUi() {
     f->addStretch();
     button(f, tr2("关于与许可", "About"), [this] {
         QMessageBox::about(
-            this, "PDF Studio 0.2.0",
+            this, "PDF Studio 0.3.0",
             tr2("本地 PDF 阅读与编辑 · MIT\nQt 6.10.3（LGPL v3） · PDFium 8206\n第三方许可与源码说明见随附 "
                 "licenses 目录。\n图像签名不提供证书认证。",
                 "Offline PDF reader and editor · MIT\nQt 6.10.3 (LGPL v3) · PDFium 8206\nSee licenses for "
@@ -160,6 +160,7 @@ void Studio::setupUi() {
     toolButton(a, tr2("高亮", "Highlight"), Tool::Highlight);
     toolButton(a, tr2("下划线", "Underline"), Tool::Underline);
     toolButton(a, tr2("删除线", "Strike"), Tool::Strike);
+    toolButton(a, tr2("文本框", "Text box"), Tool::FreeText,"freeText");
     toolButton(a, tr2("便笺", "Note"), Tool::Note);
     toolButton(a, tr2("矩形", "Box"), Tool::Rectangle);
     toolButton(a, tr2("圆形", "Oval"), Tool::Ellipse);
@@ -398,7 +399,7 @@ void Studio::setupUi() {
         }
     });
     key(QKeySequence("Delete"), [this] {
-        if (!creating && inspector->isVisible())
+        if (!creating && (editor || inspector->isVisible()))
             applyEdit(true);
     });
     key(QKeySequence("F3"), [this] {
