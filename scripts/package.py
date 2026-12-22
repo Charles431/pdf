@@ -5,8 +5,8 @@ deps,build,out=[Path(v).resolve() for v in sys.argv[1:4]]
 root=Path(__file__).resolve().parents[1]
 qt=deps/'qt'
 mw=qt/'Tools/mingw1310_64'
-package=out/'PDFStudio-0.2.0-win-x64'
-models=out/'PDFStudio-OCR-0.2.0'
+package=out/'PDFStudio-0.3.0-win-x64'
+models=out/'PDFStudio-OCR-0.3.0'
 # Catch __FILE__ strings from a stale third-party SDK before packaging.
 for executable in ('PDFStudio.exe','PDFStudioWorker.exe'):
     binary=(build/executable).read_bytes().lower()
@@ -34,7 +34,9 @@ copy(deps/'leptonica-1.87.0/leptonica-license.txt','licenses/leptonica')
 for name in ['qpdf-LICENSE.txt','qpdf-NOTICE.txt','openssl-LICENSE.txt','jpeg-LICENSE.md','jpeg-README.ijg','zlib-LICENSE.txt']:
     copy(deps/name,'licenses/qpdf')
 copy(deps/'pdfium/bin/pdfium.dll')
-for dll in ['Qt6Core','Qt6Gui','Qt6Widgets']:copy(qt/'bin'/(dll+'.dll'))
+if hashlib.sha256((qt/'bin/Qt6PrintSupport.dll').read_bytes()).hexdigest().upper()!='BEF1D5AED0CF9EE50FEE48FB8484E130D65728E19138EA1CE005F88A3ACE5135':
+    raise SystemExit('Unexpected QtPrintSupport binary')
+for dll in ['Qt6Core','Qt6Gui','Qt6Widgets','Qt6PrintSupport']:copy(qt/'bin'/(dll+'.dll'))
 for dll in ['libgcc_s_seh-1','libstdc++-6','libwinpthread-1']:copy(mw/'bin'/(dll+'.dll'))
 for file in ['platforms/qwindows.dll','imageformats/qjpeg.dll','imageformats/qico.dll']:
     copy(qt/'plugins'/file,Path(file).parent)
@@ -69,6 +71,9 @@ if not qt_source.exists():
     shutil.copyfile(src,qt_source)
 elif hashlib.sha256(qt_source.read_bytes()).hexdigest().upper()!=expected:
     raise SystemExit('Different Qt archive already present')
+for lang in ('chi_sim','eng'):
+    copy(deps/(lang+'.traineddata'),'tessdata')
+copy(deps/'LICENSE','licenses/tessdata_fast')
 zipname=shutil.make_archive(str(package),'zip',root_dir=out,base_dir=package.name)
 print('Packaged',zipname)
 (models/'tessdata').mkdir(parents=True)
@@ -77,6 +82,6 @@ for lang in ('chi_sim','eng'):
 shutil.copy2(deps/'LICENSE',models/'LICENSE')
 (models/'README.txt').write_text(
     'Tesseract tessdata_fast · Apache-2.0\nhttps://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd\n'
-    '将整个目录与 PDFStudio-0.2.0-win-x64 并排解压，或在工具 → 文字识别 OCR → 导入模型中选择 tessdata 内的文件。\n'
+    '将整个目录与 PDFStudio-0.3.0-win-x64 并排解压，或在工具 → 文字识别 OCR → 导入模型中选择 tessdata 内的文件。\n'
     'Extract beside the app folder or use Tools > Offline OCR > Import models and select the files in tessdata.\n','utf-8-sig')
 print('Packaged',shutil.make_archive(str(models),'zip',root_dir=out,base_dir=models.name))

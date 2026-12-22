@@ -30,7 +30,7 @@ def digest(path):
 def run(tool, source, output, option, pages="all", expect_error=False, directory=models):
     original = digest(source)
     start = time.perf_counter()
-    proc = subprocess.Popen([exe,tool,source,output,pages,option,directory,"0","en"],
+    proc = subprocess.Popen([exe,tool,source,output,pages,option,directory,"0","en","studio-0.3.0"],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     memory = psutil.Process(proc.pid)
     peak = 0

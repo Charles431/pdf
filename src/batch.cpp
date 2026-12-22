@@ -247,6 +247,9 @@ QString BatchDialog::modelFolder() const {
     auto base = QCoreApplication::applicationDirPath();
     if (QDir(base + "/tessdata").exists())
         return base + "/tessdata";
+    auto nearby = QDir(base).absoluteFilePath("../PDFStudio-OCR-0.3.0/tessdata");
+    if (QDir(nearby).exists())
+        return nearby;
     return QDir(base).absoluteFilePath("../PDFStudio-OCR-0.2.0/tessdata");
 }
 void BatchDialog::refreshModels() {
@@ -489,7 +492,7 @@ void BatchDialog::advance() {
         QString kind = QStringList{"ocr", "compress", "png", "jpg"}[job.kind];
         process.start(QCoreApplication::applicationDirPath() + "/PDFStudioWorker.exe",
                       {kind, job.path, stagePath, job.area, job.setting, modelFolder(),
-                       QString::number(job.page), english ? "en" : "zh"});
+                       QString::number(job.page), english ? "en" : "zh", "studio-0.3.0"});
         return;
     }
     active = -1;

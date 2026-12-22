@@ -36,7 +36,7 @@ New-Item -ItemType Directory -Force -Path $env:QT_QPA_FONTDIR | Out-Null
 $Testing = if ($SkipTests) { "OFF" } else { "ON" }
 cmake -S $Root -B $Build -G Ninja "-DCMAKE_BUILD_TYPE=Release" "-DCMAKE_PREFIX_PATH=$Qt" "-DPDFium_DIR=$Deps\pdfium" "-DSTUDIO_DEPS=$Deps" "-DBUILD_TESTING=$Testing"
 Confirm-ToolSuccess
-cmake --build $Build --parallel 5
+cmake --build $Build --parallel 4
 Confirm-ToolSuccess
 if (!$SkipTests) {
     python "$Root\tests\fixtures.py" "$Build\fixtures"

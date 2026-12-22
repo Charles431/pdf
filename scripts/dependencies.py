@@ -39,4 +39,6 @@ for name,(url,expected) in archives.items():
         exe='bin/qmake.exe' if name=='qtbase.7z' else 'Tools/mingw1310_64/bin/g++.exe'
         if not (root/'qt'/exe).exists():
             with py7zr.SevenZipFile(file) as archive: archive.extractall(path=root/'qt')
-(root/'qt/bin/qt.conf').write_text('[Paths]\nPrefix=..\n',encoding='ascii')
+config=root/'qt/bin/qt.conf'
+if not config.exists():
+    config.write_text('[Paths]\nPrefix=..\n',encoding='ascii')

@@ -44,7 +44,7 @@ try {
     $app.Refresh()
     "Idle working set (MiB) $([Math]::Round($app.WorkingSet64/1MB,1))"
     $moduleList = $app.Modules
-    foreach ($name in 'Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll','pdfium.dll','qwindows.dll','libwinpthread-1.dll','libstdc++-6.dll','libgcc_s_seh-1.dll') {
+    foreach ($name in 'Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll','Qt6PrintSupport.dll','pdfium.dll','qwindows.dll','libwinpthread-1.dll','libstdc++-6.dll','libgcc_s_seh-1.dll') {
         $file = ($moduleList | Where-Object ModuleName -eq $name).FileName
         if (!$file -or !$file.StartsWith($Package+'\',[StringComparison]::OrdinalIgnoreCase)){throw "Missing package module $name"}
         "PASS bundled $name"
