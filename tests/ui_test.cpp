@@ -428,7 +428,8 @@ int main(int argc, char** argv) {
             paste("第二次 $x_1$");
             done();
             ensure(w.save(v, false) && unexpected.isEmpty(), "save second edits");
-            w.grab().save("math-final.png");
+            // Keep the absolute save path in the status bar out of the shared evidence.
+            v->viewport()->grab().save("math-final.png");
             bool previewed = false;
             QTimer previewCheck;
             QElapsedTimer timeout;
@@ -495,7 +496,7 @@ int main(int argc, char** argv) {
                    "search recognized text");
             click("copyOcr");
             ensure(QApplication::clipboard()->text().contains("Hello World"), "copy OCR text");
-            dialog->grab().save("ocr.png");
+            dialog->findChild<QPlainTextEdit*>("ocrText")->grab().save("ocr.png");
             click("openResult");
             waitPage(0);
             w.query->setText("中文识别测试");
@@ -524,7 +525,7 @@ int main(int argc, char** argv) {
             idle();
             auto compressed = output.filePath("photo-compressed.pdf");
             ensure(statusAt(0) == "已预览" && !QFileInfo::exists(compressed), "preview avoids publishing");
-            dialog->grab().save("compression.png");
+            grid->parentWidget()->grab().save("compression.png");
             dialog->enqueue("mixed-scan.pdf");
             click("accent");
             idle();
