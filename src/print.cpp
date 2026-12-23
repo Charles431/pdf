@@ -83,19 +83,32 @@ void Studio::printPreview() {
     connect(send, &QPushButton::clicked, &dialog, [&] {
         QPrinter printer(QPrinter::HighResolution);
         printer.setResolution(300);
-        printer.setDocName(QFileInfo(v->path).fileName());
+        const QString docName = QFileInfo(v->path).fileName();
+        printer.setDocName(docName.isEmpty() ? tr2("未命名.pdf", "Untitled.pdf") : docName);
         printer.setFromTo(number->value(), number->value());
         QPrintDialog choose(&printer, &dialog);
         choose.setMinMax(1, total);
         choose.setOption(QAbstractPrintDialog::PrintPageRange, true);
+        choose.setOption(QAbstractPrintDialog::PrintCurrentPage, true);
         choose.setPrintRange(QAbstractPrintDialog::PageRange);
         if (choose.exec() != QDialog::Accepted)
             return;
-        int first = printer.printRange() == QPrinter::PageRange ? qMax(1, printer.fromPage()) : 1;
-        int last = printer.printRange() == QPrinter::PageRange ? qMin(total, printer.toPage()) : total;
-        if (printer.printRange() == QPrinter::CurrentPage)
-            first = last = number->value();
-        QProgressDialog progress(tr2("打印中…", "Printing…"), tr2("取消", "Cancel"), first - 1, last,
+        int first = 1, last = total;
+        if (printer.printRange() == QPrinter::PageRange) {
+            first = qBound(1, printer.fromPage() > 0 ? printer.fromPage() : 1, total);
+            last = qBound(1, printer.toPage() > 0 ? printer.toPage() : total, total);
+            if (first > last)
+                std::swap(first, last);
+        } else if (printer.printRange() == QPrinter::CurrentPage) {
+            first = last = qBound(1, number->value(), total);
+        }
+        QList<int> order;
+        order.reserve(last - first + 1);
+        for (int i = first; i <= last; ++i)
+            order.append(i);
+        if (printer.pageOrder() == QPrinter::LastPageFirst)
+            std::reverse(order.begin(), order.end());
+        QProgressDialog progress(tr2("打印中…", "Printing…"), tr2("取消", "Cancel"), 0, order.size(),
                                  &dialog);
         progress.setWindowModality(Qt::WindowModal);
         progress.setMinimumDuration(0);
@@ -104,8 +117,15 @@ void Studio::printPreview() {
             warn(tr2("无法打开打印机。", "Could not open printer."));
             return;
         }
-        for (int i = first; i <= last; ++i) {
-            progress.setValue(i - 1);
+        for (int step = 0; step < order.size(); ++step) {
+            const int i = order[step];
+            progress.setValue(step);
+            if (progress.wasCanceled()) {
+                printer.abort();
+                if (painter.isActive())
+                    painter.end();
+                return;
+            }
             QEventLoop wait;
             QImage paper;
             QString error;
@@ -118,9 +138,10 @@ void Studio::printPreview() {
                 },
                 5);
             wait.exec();
-            if (progress.wasCanceled() || paper.isNull() || (i > first && !printer.newPage())) {
+            if (progress.wasCanceled() || paper.isNull() || (step > 0 && !printer.newPage())) {
                 printer.abort();
-                painter.end();
+                if (painter.isActive())
+                    painter.end();
                 if (!progress.wasCanceled())
                     warn(error.isEmpty() ? tr2("打印失败。", "Printing failed.") : error);
                 return;
@@ -134,7 +155,7 @@ void Studio::printPreview() {
         }
         if (!painter.end())
             warn(tr2("无法完成打印。", "Could not finish printing."));
-        progress.setValue(last);
+        progress.setValue(order.size());
     });
     dialog.exec();
 }

@@ -200,6 +200,87 @@ void place(FPDF_PAGE p, Obj& obj, int index, const FS_MATRIX& m) {
 QString compact(QString s) {
     return s.simplified().remove(' ');
 }
+// PDFium's FPDF_TEXTPAGE collapses consecutive U+0020 spaces into a single
+// space and may trim or synthesize spaces at object boundaries. Keep interior
+// space presence vs absence strict; exact multi-space widths are checked below.
+QString normalizeSpaces(QString s) {
+    s = s.trimmed();
+    QString out;
+    out.reserve(s.size());
+    bool inSpace = false;
+    for (QChar c : s) {
+        if (c == QChar(' ')) {
+            if (!inSpace) {
+                out.append(c);
+                inSpace = true;
+            }
+        } else {
+            out.append(c);
+            inSpace = false;
+        }
+    }
+    return out;
+}
+void verifyConsecutiveSpaces(FPDF_PAGE page, int objIndex, const QString& expectedText, float fontSize) {
+    const QString trimmed = expectedText.trimmed();
+    if (!trimmed.contains(u"  "))
+        return;
+    QList<int> runs;
+    int count = 0;
+    for (QChar c : trimmed) {
+        if (c == QChar(' '))
+            ++count;
+        else if (count > 0) {
+            runs.append(count);
+            count = 0;
+        }
+    }
+    if (runs.isEmpty())
+        return;
+    auto targetObj = FPDFPage_GetObject(page, objIndex);
+    check(targetObj && FPDFPageObj_GetType(targetObj) == FPDF_PAGEOBJ_TEXT,
+          "重开后目标文字对象异常，修改已取消。", "Target text object invalid after reopen.");
+    FS_MATRIX m{};
+    float spaceW = 0;
+    auto font = FPDFTextObj_GetFont(targetObj);
+    check(font && FPDFPageObj_GetMatrix(targetObj, &m) &&
+              FPDFFont_GetGlyphWidth(font, 32, fontSize, &spaceW) && std::isfinite(spaceW) && spaceW > 0,
+          "无法核对连续空格宽度，修改已取消。", "Cannot verify consecutive space widths.");
+    double det = double(m.a) * m.d - double(m.b) * m.c;
+    check(det > 1.e-6, "目标文字矩阵异常，修改已取消。", "Invalid target text matrix.");
+    Text tp(FPDFText_LoadPage(page));
+    check(bool(tp), "无法加载文字层以核对空格。", "Cannot load text page to verify spaces.");
+    struct GlyphPos {
+        ushort ch;
+        double lx;
+    };
+    QList<GlyphPos> chars;
+    const int n = FPDFText_CountChars(tp.get());
+    for (int i = 0; i < n; ++i) {
+        if (FPDFText_IsGenerated(tp.get(), i) != 0 || FPDFText_GetTextObject(tp.get(), i) != targetObj)
+            continue;
+        auto u = FPDFText_GetUnicode(tp.get(), i);
+        double px = 0, py = 0;
+        if (!u || u > 0xffff || !FPDFText_GetCharOrigin(tp.get(), i, &px, &py))
+            continue;
+        double lx = ((px - m.e) * m.d - (py - m.f) * m.c) / det;
+        chars.append({ushort(u), lx});
+    }
+    while (!chars.isEmpty() && chars.first().ch == ' ')
+        chars.removeFirst();
+    while (!chars.isEmpty() && chars.last().ch == ' ')
+        chars.removeLast();
+    QList<double> gaps;
+    for (qsizetype i = 0; i + 1 < chars.size(); ++i)
+        if (chars[i].ch == ' ')
+            gaps.append(chars[i + 1].lx - chars[i].lx);
+    check(gaps.size() == runs.size(), "重开后空格数量不符，修改已取消。",
+          "Space count changed after reopening.");
+    const double tol = qMax(0.25, 0.25 * spaceW);
+    for (qsizetype i = 0; i < runs.size(); ++i)
+        check(qAbs(gaps[i] - runs[i] * spaceW) <= tol, "重开后连续空格间距不符，修改已取消。",
+              "Consecutive space width changed after reopening.");
+}
 struct Run {
     QString text;
     QList<float> x;
@@ -538,9 +619,10 @@ QByteArray change(const Source& input, const Change& e) {
     for (qsizetype j = 0; j < actual.size(); ++j) {
         auto& a = actual[j];
         auto& b = expected[j];
-        // PDFium may synthesize a separating space at an object's boundary
-        // when the neighbouring object's distance changes. Keep interior spaces exact.
-        check(a.kind == b.kind && a.text.trimmed() == b.text.trimmed(),
+        // PDFium may synthesize a separating space at an object's boundary and
+        // collapses consecutive U+0020 spaces into one inside FPDF_TEXTPAGE.
+        // Keep interior space presence vs absence strict; exact widths checked below.
+        check(a.kind == b.kind && normalizeSpaces(a.text) == normalizeSpaces(b.text),
               "重开后文字提取不符，修改已取消。请尝试另一字体。",
               "Text did not round-trip. Try a different font.");
         if (a.index == idx && e.op != Op::Remove) {
@@ -573,9 +655,11 @@ QByteArray change(const Source& input, const Change& e) {
             check(found != actual.cend() && found->composed && found->text == e.text &&
                       qAbs(found->m.e - e.pos.x()) + qAbs(found->m.f - e.pos.y()) < .03,
                   "重开后公式源文或定位不符。", "Formula source or placement changed.");
-        } else
+        } else {
             check(extracted.contains(compact(e.text)), "新文字无法从页面提取，修改已取消。",
                   "New text failed extraction.");
+            verifyConsecutiveSpaces(result.get(), idx, e.text, e.size);
+        }
     }
     // An overlapping, independently encoded text layer can survive removal
     // of the visible object. Check the original region, not the whole page.

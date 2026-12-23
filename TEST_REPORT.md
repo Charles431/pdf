@@ -1,3 +1,17 @@
+# PDF Studio 0.3.1 增量验收记录
+
+2026-12-23，Windows 11 x64，分支 `dev/v0.3.1`（基于 `d12b87d`），Release（`work/release031`），MinGW-w64 GCC 13.1.0、Qt Widgets 6.10.3、PDFium 8206、Tesseract 5.5.6、Leptonica 1.87.0、qpdf 12.4.4。
+
+- **编译**　36/36 目标零错误、零警告通过。
+- **CTest**　9/9 通过，总耗时 25.58 秒（`ruler_navigation` 1.54s、`picture_clipboard` 2.08s、`markup_drag` 2.79s、`canvas_math` 2.23s、`desktop` 2.94s、`batch` 9.06s、`outlined_title` 1.73s、`formulas` 1.27s、`engine` 1.92s）。
+- **连续空格修复复验**　修复前探针复现全部普通文字（含 Helvetica、Deng、Dengb、arialbd、arial、msyh、simsun、cour）双/三空格回读失败，但底层 PDF 内容流与字形原点间距完全保留。修复后 `math_test` 和 `verify_math.py` 通过 `spaces.pdf`（10 组中英文、等宽及公式相邻空格）与 `spaces-helvetica.pdf` 的字形间距校验和 `pypdf` 逐字提取校验。
+- **IME 与打印检查**　`canvas_math` 增加长预编辑串期间 `Ctrl+Enter` 不误提交检查。独立以 `QPrinter::PdfFormat`（300 dpi）打印 `PDFStudio-0.3.0-examples.pdf`，输出 A4 页面 `drawRect: QRect(0,18 2395x3387)`（在 `viewport: QRect(0,0 2395x3424)` 内无裁切），Poppler 渲染 16 个正文与批注区域均清晰可见。
+- **独立验证与打包**　`verify.py`（含 `crash` 退出 27 与恢复 0、英文 150% DPI、pypdf/Poppler）、`verify_math.py`、`verify_tasks.py`（含打包后 `PDFStudioWorker.exe` 与随包 `tessdata`）全部通过。`outputs/v0.3.1/PDFStudio-0.3.1-win-x64.zip` 为 28,725,791 字节，`PDFStudio-OCR-0.3.1.zip` 为 3,712,533 字节。`PDFStudio.exe` 与 `PDFStudioWorker.exe` 文件版本均为 `0.3.1`。
+- **原生启动检查**　隔离系统 PATH、使用 `QT_QPA_PLATFORM=windows` 启动打包版，检测到原生窗口 1731 ms，约 1 秒后工作集 91.4 MiB，9/9 随包 DLL/插件来自包目录，正常退出。
+- **保留与未测项**　旧版 `v0.3.0` 分支/标签及 `PDFStudio-0.3.0-SHA256SUMS.txt` 对应压缩包摘要复核一致。真实 Windows 中文输入法候选窗人工操作、跨屏 DPI、实体打印机出纸和干净 Windows 10/11 镜像仍待验证。
+
+---
+
 # PDF Studio 0.3.0 验收记录
 
 2026-12-22，本机 Windows 11 x64，i7-13620H。Release，C++20、MinGW-w64 GCC 13.1.0、Qt Widgets 6.10.3、PDFium 8206、Tesseract 5.5.6、Leptonica 1.87.0、qpdf 12.4.4。测试文档由项目测试代码在本地生成，未对用户原件执行编辑或批处理。下文区分自动化窗口测试、Windows 原生验证和未测项。

@@ -387,12 +387,16 @@ int main(int argc, char** argv) {
             QTest::keyClick(input, Qt::Key_Delete);
             ensure(input->toPlainText() == "riginal 2026", "Delete acts inside canvas");
             QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
-            QInputMethodEvent preedit("zhong", {});
+            QInputMethodEvent preedit("zhongguorenmingongheguo", {});
             QApplication::sendEvent(input, &preedit);
+            int composingWidth = input->width();
+            QTest::keyClick(input, Qt::Key_Return, Qt::ControlModifier);
+            ensure(w.editor != nullptr && !v->dirty(), "Ctrl+Enter blocked while IME composing");
             QInputMethodEvent ime;
             ime.setCommitString("中文测试");
             QApplication::sendEvent(input, &ime);
-            ensure(input->toPlainText() == "中文测试", "IME preedit and Chinese commit event");
+            ensure(input->toPlainText() == "中文测试" && composingWidth >= 100,
+                   "IME preedit and Chinese commit event");
             w.grab().save("canvas-ime.png");
             paste("$$\\frac{x}$$");
             ensure(!w.editor->valid && w.editor->feedback->isVisible() && !v->dirty(),

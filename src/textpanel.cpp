@@ -5,9 +5,17 @@ class CanvasInput final : public QPlainTextEdit {
     Studio* window;
 
   public:
+    bool composing = false;
+    int preeditWidth = 0;
     CanvasInput(QWidget* parent, Studio* studio) : QPlainTextEdit(parent), window(studio) {}
 
   protected:
+    void inputMethodEvent(QInputMethodEvent* e) override {
+        const auto preedit = e ? e->preeditString() : QString{};
+        composing = !preedit.isEmpty();
+        preeditWidth = composing ? fontMetrics().horizontalAdvance(preedit) : 0;
+        QPlainTextEdit::inputMethodEvent(e);
+    }
     bool canInsertFromMimeData(const QMimeData* data) const override {
         return data && (data->hasText() || data->hasImage() || data->hasFormat("image/png"));
     }
@@ -118,7 +126,7 @@ TextPanel::TextPanel(Studio* w, View* v, const Change& e, bool mark, bool fresh)
         new QShortcut(
             QKeySequence(seq), input,
             [this] {
-                if (valid)
+                if (valid && !static_cast<CanvasInput*>(input)->composing)
                     window->applyEdit();
             },
             Qt::WidgetWithChildrenShortcut);
@@ -158,7 +166,13 @@ bool TextPanel::modified() const {
 }
 void TextPanel::refresh() {
     auto e = value();
-    ink->setStyleSheet("font-weight:bold;border-bottom:4px solid " + color.name() + ";");
+    const QString inkStyle = "font-weight:bold;border-bottom:4px solid " + color.name() + ";";
+    if (ink->styleSheet() != inkStyle)
+        ink->setStyleSheet(inkStyle);
+    if (static_cast<CanvasInput*>(input)->composing) {
+        arrange();
+        return;
+    }
     valid = false;
     layoutData = {};
     feedback->hide();
@@ -246,11 +260,19 @@ void TextPanel::arrange() {
         input->setLineWrapMode(QPlainTextEdit::NoWrap);
         input->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         input->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        QFontMetrics fm(input->font());
+        // Compute metrics at the target pixel size immediately so baseline positioning
+        // and IME candidate anchoring do not lag behind stylesheet polishing on zoom.
+        QFont probeFont = input->font();
+        probeFont.setFamily(familyName);
+        probeFont.setBold(bold);
+        probeFont.setPixelSize(px);
+        QFontMetrics fm(probeFont);
         int line = qMax(22, fm.height() + 7);
         int left = qRound(pos.x()) - 1, top = qRound(pos.y()) - fm.ascent() - 1;
         int available = qMax(50, bounds.width() - left - 6);
-        int w = qMin(available, qMax(e.text.isEmpty() ? 360 : 100, fm.horizontalAdvance(e.text) + px + 8));
+        int preeditPad = static_cast<CanvasInput*>(input)->preeditWidth;
+        int w = qMin(available,
+                     qMax(e.text.isEmpty() ? 360 : 100, fm.horizontalAdvance(e.text) + preeditPad + px + 8));
         input->setGeometry(left, top, w, line);
         int y = top - height() - 6;
         if (y < 2)

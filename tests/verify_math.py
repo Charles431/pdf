@@ -41,6 +41,25 @@ comment=paste['/Annots'][0].get_object()
 appearance=comment['/AP']['/N']
 require(abs(appearance['/Resources']['/ExtGState']['/GS']['/ca'] - 155/255)<0.001 and b'/GS gs' in appearance.get_data(),"FreeText opacity is applied")
 require(len(paste['/Resources']['/XObject'])==1 and len(paste['/Annots'])==1,"multiline paste in body and markup")
+spaces_text = PdfReader(root/'spaces.pdf').pages[0].extract_text()
+for expected in [
+    "正文  /  可编辑公式",
+    "中文  测试   三空格",
+    "PDF Studio  0.3.1",
+    "A   B C  D",
+    "标题  副标",
+    "甲   乙",
+    "x  y",
+    "Hello  World",
+    "已知  ",
+    "  求半径。",
+    "更新  ",
+    "   内容",
+]:
+    require(expected in spaces_text, f"spaces.pdf preserves {expected!r}")
+helv_text = PdfReader(root/'spaces-helvetica.pdf').pages[0].extract_text()
+require("Edited  2026   OK" in helv_text and "Original" not in helv_text,
+        "spaces-helvetica.pdf preserves consecutive spaces")
 check_columns(Image.open(root/'print-300dpi.png'), "PDFium print preview 300dpi")
 if shutil.which("pdftoppm") and shutil.which("pdftotext"):
     subprocess.run(['pdftoppm','-png','-singlefile','-scale-to','2526',root/'formulas.pdf',root/'formula-check'],check=True)

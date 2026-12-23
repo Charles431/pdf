@@ -116,6 +116,47 @@ int main(int argc, char** argv) {
                                      QColor("#577386"),
                                      {313, 58}});
         checkpoint(dir.filePath("editable-examples.pdf"), example);
+        // Consecutive ASCII spaces in Chinese, English, monospace, and math-adjacent prose.
+        Source spaced{blank()};
+        const QList<QPair<QString, QString>> spaceCases{
+            {"正文  /  可编辑公式", "Dengb"},
+            {"中文  测试   三空格", "Deng"},
+            {"PDF Studio  0.3.1", "arialbd"},
+            {"A   B C  D", "arial"},
+            {"标题  副标", "simsun"},
+            {"甲   乙", "msyh"},
+            {"x  y", "cour"},
+            {"  Hello  World  ", "arial"},
+            {R"(已知  \(x^2+y^2=r^2\)  求半径。)", {}},
+            {R"(更新  $\frac{1}{n}$   内容)", {}},
+        };
+        for (int i = 0; i < spaceCases.size(); ++i) {
+            Change se{Op::Insert, 0, -1, spaceCases[i].first, spaceCases[i].second, 16,
+                      QColor("#143e52"), {40., 770. - 56 * i}};
+            spaced.bytes = change(spaced, se);
+        }
+        // Also verify replacing standard Helvetica text with consecutive spaces.
+        auto spacedSaved = dir.filePath("spaces.pdf");
+        checkpoint(spacedSaved, spaced.bytes);
+        Pdf spacedDoc({spaced.bytes});
+        auto spacedPage = spacedDoc.page(0);
+        auto spacedObjs = objects(spacedPage.get());
+        ensure(spacedObjs.size() == spaceCases.size(), "all consecutive-space objects reopened");
+        ensure(spacedObjs[8].composed && spacedObjs[8].text == spaceCases[8].first &&
+                   spacedObjs[9].composed && spacedObjs[9].text == spaceCases[9].first,
+               "math-adjacent consecutive spaces source preserved");
+        // Verify replacing existing standard Helvetica object with consecutive spaces.
+        Source stdSrc{readLocal(dir.filePath("source.pdf"))};
+        Pdf stdPdf(stdSrc);
+        auto stdObj = objects(stdPdf.page(0).get()).at(1);
+        ensure(stdObj.font.startsWith("Helvetica") && stdObj.text == "Original 2026",
+               "standard Helvetica fixture ready");
+        Change stdSpace{Op::Replace, 0, stdObj.index, "Edited  2026   OK", {}, 16,
+                        QColor("#143e52"), {stdObj.m.e, stdObj.m.f}};
+        auto stdOut = change(stdSrc, stdSpace);
+        checkpoint(dir.filePath("spaces-helvetica.pdf"), stdOut);
+        ensure(pageText(Pdf({stdOut}).page(0).get()).contains("Edited 2026 OK"),
+               "standard Helvetica consecutive spaces saved and reopened");
         auto old = items[1];
         Change update{Op::Replace, 0, old.index, "更新 $\\frac{1}{n}$ 内容", {}, 21, Qt::blue, {64, 680}};
         auto changed = change({saved}, update);
