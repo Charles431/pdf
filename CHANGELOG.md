@@ -1,5 +1,14 @@
 # PDF Studio 更新日志
 
+## 0.3.2 · 2026-12-24
+
+在 v0.3.1（`75367e0`）基础上创建独立分支 `dev/v0.3.2`，修复粘贴常见学术/AI 数学公式（如含 `\det` 的行列式展开式）被拒绝的问题，并保留 `v0.3.0` 与 `v0.3.1` 全部发行文件。
+
+1. **扩展公式命令与环境**（`src/formula.cpp`）　补齐 `\det`、`dim`、`ker`、`deg`、`gcd`、`lcm`、`inf`、`sup`、`arg`、`argmin`、`argmax`、`sgn`、`rank`、`tr`、`Tr`、`diag`、`Pr`、`hom`、`mod`、`bmod`、`pmod`、`sinh`/`cosh`/`tanh`、`arcsin`/`arccos` 等算子名；补齐 `\dots`/`\vdots`/`\ddots`、`\implies`/`\iff`/`\mapsto`/`\subseteq`/`\supseteq`/`\emptyset`/`\setminus`/`\otimes`/`\oplus` 等符号；支持 `\mathbf`/`\textbf`/`\boldsymbol`/`\bm`（`timesbd`）、`\mathbb`/`\mathcal`/`\mathfrak`/`\mathscr`、`\binom`/`\dbinom`/`\tbinom`、`\overline`/`\underline`、`\hat`/`\widehat`/`\bar`/`\vec`/`\tilde`/`\widetilde`/`\dot`/`\ddot`/`\check`、`Bmatrix`/`Vmatrix`、`\|` 及 `\big`/`\Big`/`\bigg`/`\Bigg` 等尺寸修饰符。
+2. **修复符号映射错位风险**　将 `symbols()` 改为显式键值对初始化（修复初稿中 `implies`/`iff` 导致的 `\in` 等符号位移），并在 `tests/math_test.cpp` 增加 11 组符号与字形包围盒一致性回归断言。
+3. **可诊断的公式报错**　解析失败时明确提示具体不支持的命令、环境或语法位置（如 `不支持的命令：\unknown`），仍严格拒绝 `\input` 等危险命令。
+4. **版本同步**　同步更新 `PDFStudio.exe`、`PDFStudioWorker.exe`、后台协议 `studio-0.3.2` 和打包脚本，OCR 目录兼容探测 `0.3.2`/`0.3.1`/`0.3.0`/`0.2.0`。
+
 ## 0.3.1 · 2026-12-23
 
 在 v0.3.0（d12b87d）基础上创建独立分支 `dev/v0.3.1` 增量修复，保留旧版本及全部发行包。

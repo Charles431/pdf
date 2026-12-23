@@ -247,13 +247,13 @@ QString BatchDialog::modelFolder() const {
     auto base = QCoreApplication::applicationDirPath();
     if (QDir(base + "/tessdata").exists())
         return base + "/tessdata";
-    for (auto rel : {"../PDFStudio-OCR-0.3.1/tessdata", "../PDFStudio-OCR-0.3.0/tessdata",
-                     "../PDFStudio-OCR-0.2.0/tessdata"}) {
+    for (auto rel : {"../PDFStudio-OCR-0.3.2/tessdata", "../PDFStudio-OCR-0.3.1/tessdata",
+                     "../PDFStudio-OCR-0.3.0/tessdata", "../PDFStudio-OCR-0.2.0/tessdata"}) {
         auto nearby = QDir(base).absoluteFilePath(rel);
         if (QDir(nearby).exists())
             return nearby;
     }
-    return QDir(base).absoluteFilePath("../PDFStudio-OCR-0.3.1/tessdata");
+    return QDir(base).absoluteFilePath("../PDFStudio-OCR-0.3.2/tessdata");
 }
 void BatchDialog::refreshModels() {
     if (action->currentIndex() != 0)
@@ -495,7 +495,7 @@ void BatchDialog::advance() {
         QString kind = QStringList{"ocr", "compress", "png", "jpg"}[job.kind];
         process.start(QCoreApplication::applicationDirPath() + "/PDFStudioWorker.exe",
                       {kind, job.path, stagePath, job.area, job.setting, modelFolder(),
-                       QString::number(job.page), english ? "en" : "zh", "studio-0.3.1"});
+                       QString::number(job.page), english ? "en" : "zh", "studio-0.3.2"});
         return;
     }
     active = -1;

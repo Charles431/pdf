@@ -9,20 +9,24 @@
 
 namespace studio {
 namespace {
-[[noreturn]] void invalid() {
-    throw tr2("公式不完整或含不支持的语法。已保留输入，可修正或切换为纯文本。",
-              "Incomplete or unsupported formula. Input kept. Correct it or select Plain text.");
+[[noreturn]] void invalid(const QString& detail = {}) {
+    if (detail.isEmpty())
+        throw tr2("公式不完整或含不支持的语法。已保留输入，可修正或切换为纯文本。",
+                  "Incomplete or unsupported formula. Input kept. Correct it or select Plain text.");
+    throw tr2("公式无法解析（%1）。已保留输入，可修正或切换为纯文本。",
+              "Formula error (%1). Input kept. Correct it or select Plain text.")
+        .arg(detail);
 }
-void require(bool ok) {
+void require(bool ok, const QString& detail = {}) {
     if (!ok)
-        invalid();
+        invalid(detail);
 }
 
 // Only installed, explicitly approved faces. No font paths or commands from input.
 QRawFont face(const QString& key) {
-    static const QStringList whitelist{"Deng",    "Dengb",   "msyh",    "simsun",  "simhei",
-                                       "simkai",  "simfang", "times",   "timesi",  "arial",
-                                       "arialbd", "cour",    "calibri", "seguisym"};
+    static const QStringList whitelist{"Deng",   "Dengb", "msyh",   "simsun",  "simhei",
+                                       "simkai", "simfang", "times", "timesi", "timesbd",
+                                       "arial",  "arialbd", "cour",  "calibri", "seguisym"};
     if (!whitelist.contains(key))
         return {};
     thread_local QHash<QString, QRawFont> cache;
@@ -116,30 +120,125 @@ Box radical(const Box& a) {
     out.w += .11;
     return out;
 }
+Box binomial(const Box& a, const Box& b) {
+    require(!a.path.isEmpty() && !b.path.isEmpty(), tr2("二项式缺少分子或分母", "missing binomial term"));
+    Box out, body;
+    const double s = .87;
+    double w = qMax(a.w, b.w) * s;
+    body.add(a, (w - a.w * s) / 2, -.42 - a.down * s, s);
+    body.add(b, (w - b.w * s) / 2, -.02 + b.up * s, s);
+    double h = body.up + body.down + .16;
+    auto edge = [&](QString glyph, double x) {
+        auto g = glyphs(glyph, "times");
+        auto r = g.path.boundingRect();
+        double sy = h / r.height();
+        out.path.addPath(QTransform(1, 0, 0, sy, x, -.25 - h / 2 - sy * r.top()).map(g.path));
+        out.w = qMax(out.w, x + g.w);
+    };
+    edge("(", .03);
+    out.add(body, out.w + .04);
+    edge(")", out.w + .04);
+    out.up = h / 2 + .25;
+    out.down = h / 2 - .25;
+    return out;
+}
+Box overUnder(const Box& a, bool over) {
+    require(!a.path.isEmpty(), tr2("上下划线缺少内容", "missing bar content"));
+    Box out = a;
+    if (over)
+        out.bar({0, -a.up - .085, a.w, .048});
+    else
+        out.bar({0, a.down + .05, a.w, .048});
+    return out;
+}
+Box accented(const Box& a, const QString& cmd) {
+    require(!a.path.isEmpty(), tr2("重音符号缺少内容", "missing accent base"));
+    Box out = a;
+    QString mark = cmd == "hat" || cmd == "widehat"     ? "^"
+                   : cmd == "tilde" || cmd == "widetilde" ? "~"
+                   : cmd == "vec"                         ? "→"
+                   : cmd == "dot"                         ? "⋅"
+                   : cmd == "ddot"                        ? "⋯"
+                   : cmd == "check"                       ? "∨"
+                                                          : "";
+    if (mark.isEmpty())
+        return overUnder(a, true);
+    double scale = (cmd == "vec" || cmd == "check") ? .52 : (cmd == "ddot" ? .65 : .78);
+    if (cmd == "widehat" || cmd == "widetilde")
+        scale = qMax(scale, qMin(2.4, a.w / .55));
+    auto m = glyphs(mark, "times");
+    auto r = m.path.boundingRect();
+    double sx = (cmd == "widehat" || cmd == "widetilde") ? qMax(1., a.w / qMax(.2, r.width())) : scale;
+    double sy = (cmd == "widehat" || cmd == "widetilde") ? .72 : scale;
+    double x = (a.w - r.width() * sx) / 2 - r.left() * sx;
+    double y = -a.up - .05 - r.bottom() * sy;
+    out.path.addPath(QTransform(sx, 0, 0, sy, x, y).map(m.path));
+    out.up = qMax(out.up, -out.path.boundingRect().top());
+    return out;
+}
 const QHash<QString, QString>& symbols() {
     static const QHash<QString, QString> map = [] {
-        QHash<QString, QString> m;
-        const auto keys =
-            QString("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho "
-                    "sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi "
-                    "Psi Omega varepsilon varphi pm mp times cdot div le leq ge geq ne neq approx equiv "
-                    "infty partial nabla to rightarrow leftarrow Rightarrow in notin subset cup cap forall "
-                    "exists sqrtSymbol sum int prod oint iint ldots cdots circ propto sim perp angle")
-                .split(' ');
-        const QString values =
-            "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΥΦΨΩϵϕ±∓×⋅÷≤≤≥≥≠≠≈≡∞∂∇→→←⇒∈∉⊂∪∩∀∃√∑∫∏∮∬…⋯∘∝∼⊥∠";
-        for (int i = 0; i < keys.size() && i < values.size(); ++i)
-            m.insert(keys[i], QString(values[i]));
-        return m;
+        return QHash<QString, QString>{
+            // Greek letters and variants
+            {"alpha", "α"}, {"beta", "β"}, {"gamma", "γ"}, {"delta", "δ"}, {"epsilon", "ε"},
+            {"zeta", "ζ"}, {"eta", "η"}, {"theta", "θ"}, {"iota", "ι"}, {"kappa", "κ"},
+            {"lambda", "λ"}, {"mu", "μ"}, {"nu", "ν"}, {"xi", "ξ"}, {"omicron", "ο"},
+            {"pi", "π"}, {"rho", "ρ"}, {"sigma", "σ"}, {"tau", "τ"}, {"upsilon", "υ"},
+            {"phi", "φ"}, {"chi", "χ"}, {"psi", "ψ"}, {"omega", "ω"},
+            {"Gamma", "Γ"}, {"Delta", "Δ"}, {"Theta", "Θ"}, {"Lambda", "Λ"}, {"Xi", "Ξ"},
+            {"Pi", "Π"}, {"Sigma", "Σ"}, {"Upsilon", "Υ"}, {"Phi", "Φ"}, {"Psi", "Ψ"},
+            {"Omega", "Ω"},
+            {"varepsilon", "ϵ"}, {"varphi", "ϕ"}, {"vartheta", "ϑ"}, {"varkappa", "ϰ"},
+            {"varpi", "ϖ"}, {"varrho", "ϱ"}, {"varsigma", "ς"},
+            // Arithmetic, relations, and logic
+            {"pm", "±"}, {"mp", "∓"}, {"times", "×"}, {"cdot", "⋅"}, {"div", "÷"},
+            {"le", "≤"}, {"leq", "≤"}, {"ge", "≥"}, {"geq", "≥"}, {"ne", "≠"}, {"neq", "≠"},
+            {"approx", "≈"}, {"equiv", "≡"}, {"infty", "∞"}, {"partial", "∂"}, {"nabla", "∇"},
+            {"to", "→"}, {"rightarrow", "→"}, {"leftarrow", "←"}, {"gets", "←"},
+            {"Rightarrow", "⇒"}, {"Leftarrow", "⇐"}, {"Leftrightarrow", "⇔"}, {"leftrightarrow", "↔"},
+            {"implies", "⇒"}, {"iff", "⇔"}, {"mapsto", "↦"}, {"longmapsto", "↦"},
+            {"longrightarrow", "→"}, {"longleftarrow", "←"},
+            {"Longrightarrow", "⇒"}, {"Longleftarrow", "⇐"}, {"Longleftrightarrow", "⇔"},
+            {"uparrow", "↑"}, {"downarrow", "↓"},
+            {"in", "∈"}, {"notin", "∉"}, {"subset", "⊂"}, {"supset", "⊃"},
+            {"subseteq", "⊆"}, {"supseteq", "⊇"}, {"cup", "∪"}, {"cap", "∩"},
+            {"forall", "∀"}, {"exists", "∃"}, {"emptyset", "∅"}, {"varnothing", "∅"},
+            {"setminus", "∖"}, {"land", "∧"}, {"lor", "∨"}, {"neg", "¬"}, {"lnot", "¬"},
+            {"therefore", "∴"}, {"because", "∵"},
+            // Big operators, dots, geometry, and delimiters
+            {"sqrtSymbol", "√"}, {"sum", "∑"}, {"int", "∫"}, {"prod", "∏"},
+            {"oint", "∮"}, {"iint", "∬"}, {"iiint", "∭"},
+            {"dots", "…"}, {"ldots", "…"}, {"cdots", "⋯"}, {"vdots", "⋮"}, {"ddots", "⋱"},
+            {"circ", "∘"}, {"propto", "∝"}, {"sim", "∼"}, {"simeq", "≃"}, {"cong", "≅"},
+            {"asymp", "≍"}, {"doteq", "≐"}, {"perp", "⊥"}, {"parallel", "∥"},
+            {"nmid", "∤"}, {"mid", "∣"}, {"ll", "≪"}, {"gg", "≫"},
+            {"prec", "≺"}, {"succ", "≻"}, {"angle", "∠"},
+            {"oplus", "⊕"}, {"otimes", "⊗"}, {"odot", "⊙"}, {"ominus", "⊖"}, {"oslash", "⊘"},
+            {"ast", "∗"}, {"star", "⋆"}, {"bullet", "•"}, {"diamond", "◇"}, {"dagger", "†"},
+            {"ell", "ℓ"}, {"hbar", "ℏ"}, {"aleph", "ℵ"}, {"degree", "°"}, {"prime", "′"},
+            {"langle", "⟨"}, {"rangle", "⟩"}, {"lfloor", "⌊"}, {"rfloor", "⌋"},
+            {"lceil", "⌈"}, {"rceil", "⌉"},
+        };
     }();
     return map;
+}
+const QStringList& operatorNames() {
+    static const QStringList ops{"sin",    "cos",    "tan",    "cot",    "sec",    "csc",    "arcsin",
+                                 "arccos", "arctan", "arccot", "sinh",   "cosh",   "tanh",   "coth",
+                                 "log",    "ln",     "lg",     "lim",    "limsup", "liminf", "min",
+                                 "max",    "argmin", "argmax", "arg",    "inf",    "sup",    "exp",
+                                 "det",    "dim",    "ker",    "deg",    "gcd",    "lcm",    "sgn",
+                                 "rank",   "tr",     "Tr",     "diag",   "Pr",     "hom",    "mod",
+                                 "bmod",   "span",   "var",    "Var",    "cov",    "Cov",    "Re",
+                                 "Im"};
+    return ops;
 }
 Box symbol(QString c) {
     if (c == "-")
         c = "−";
     if (c == "*")
         c = "⋅";
-    if (QString("∑∏∫∮∬").contains(c)) {
+    if (QString("∑∏∫∮∬∭").contains(c)) {
         Box out;
         auto b = glyphs(c, "times", true);
         double s = 1.42 / (b.up + b.down);
@@ -148,7 +247,7 @@ Box symbol(QString c) {
         out.limits = c == "∑" || c == "∏";
         return out;
     }
-    bool op = QString("+=−±∓×⋅÷≤≥≠≈≡<>→←⇒∈∉∪∩").contains(c);
+    bool op = QString("+=−±∓×⋅÷≤≥≠≈≡<>→←⇒⇐⇔↔↦∈∉∪∩⊂⊃⊆⊇⊕⊗∧∨≃≅").contains(c);
     bool italic = c.size() == 1 && c.at(0).isLetter() && c.at(0).unicode() < 1024;
     Box out;
     out.add(glyphs(c, italic ? "timesi" : "times", true), op ? .112 : 0);
@@ -209,23 +308,29 @@ struct Parser {
         return group();
     }
     Box matrix() {
-        auto env = literal();
-        require(QStringList{"matrix", "pmatrix", "bmatrix", "vmatrix", "aligned", "align", "align*",
-                            "gathered", "cases", "split", "equation", "equation*"}
-                    .contains(env));
+        auto rawEnv = literal();
+        auto env = rawEnv;
+        if (env.endsWith('*') && (env.startsWith("pmatrix") || env.startsWith("bmatrix") ||
+                                  env.startsWith("vmatrix") || env.startsWith("Bmatrix") ||
+                                  env.startsWith("Vmatrix") || env.startsWith("matrix")))
+            env.chop(1);
+        require(QStringList{"matrix", "pmatrix", "bmatrix", "vmatrix", "Bmatrix", "Vmatrix", "aligned",
+                            "align", "align*", "gathered", "cases", "split", "equation", "equation*"}
+                    .contains(env),
+                tr2("不支持的环境：\\begin{%1}", "unsupported environment \\begin{%1}").arg(rawEnv));
         QList<QList<Box>> rows;
         QList<double> widths;
         for (;;) {
             QList<Box> line;
             do {
-                require(line.size() < 32);
+                require(line.size() < 32, tr2("矩阵列数超出上限", "too many matrix columns"));
                 auto cell = row();
                 if (widths.size() <= line.size())
                     widths.append(0.);
                 widths[line.size()] = qMax(widths[line.size()], cell.w);
                 line.append(cell);
             } while (take(u"&"));
-            require(rows.size() < 96);
+            require(rows.size() < 96, tr2("矩阵行数超出上限", "too many matrix rows"));
             rows.append(line);
             if (!take(u"\\\\"))
                 break;
@@ -233,9 +338,11 @@ struct Parser {
             if (starts(u"\\end"))
                 break;
         }
-        require(take(u"\\end") && literal() == env);
+        require(take(u"\\end") && literal() == rawEnv,
+                tr2("环境 \\begin{%1} 缺少对应的 \\end{%1}", "missing \\end{%1}").arg(rawEnv));
         bool align = env.startsWith("align") || env == "split";
-        bool bracket = env == "pmatrix" || env == "bmatrix" || env == "vmatrix" || env == "cases";
+        bool bracket = env == "pmatrix" || env == "bmatrix" || env == "vmatrix" || env == "Bmatrix" ||
+                       env == "Vmatrix" || env == "cases";
         double y = 0;
         Box body;
         for (const auto& line : rows) {
@@ -257,12 +364,19 @@ struct Parser {
         Box out;
         out.add(body, bracket ? .5 : 0, -h / 2 - .19);
         if (bracket) {
-            auto left = glyphs(env == "pmatrix"   ? "("
+            const QString lg = env == "pmatrix"   ? "("
                                : env == "bmatrix" ? "["
+                               : env == "Bmatrix" ? "{"
+                               : env == "Vmatrix" ? "‖"
                                : env == "cases"   ? "{"
-                                                  : "|",
-                               "times");
-            auto right = glyphs(env == "pmatrix" ? ")" : env == "bmatrix" ? "]" : "|", "times");
+                                                  : "|";
+            const QString rg = env == "pmatrix"   ? ")"
+                               : env == "bmatrix" ? "]"
+                               : env == "Bmatrix" ? "}"
+                               : env == "Vmatrix" ? "‖"
+                                                  : "|";
+            auto left = glyphs(lg, "times");
+            auto right = glyphs(rg, "times");
             auto edge = [&](Box b, double x) {
                 auto r = b.path.boundingRect();
                 double sy = h / r.height();
@@ -300,12 +414,15 @@ struct Parser {
         if (take(u"\\")) {
             auto cmd = name();
             if (cmd.isEmpty()) {
-                require(!peek().isNull());
+                require(!peek().isNull(), tr2("反斜杠后缺少命令", "trailing backslash"));
                 auto ch = peek();
                 ++pos;
                 if (QString(",;: !").contains(ch))
                     return Box{ch == '!' ? 0. : .17};
-                require(QString("{}%#$&_|\\").contains(ch));
+                if (ch == '|')
+                    return symbol("‖");
+                require(QString("{}%#$&_|\\").contains(ch),
+                        tr2("不支持的转义符号：\\%1", "unsupported escape \\%1").arg(ch));
                 return symbol(ch);
             }
             if (cmd == "begin")
@@ -314,6 +431,23 @@ struct Parser {
                 auto a = requiredGroup();
                 auto b = requiredGroup();
                 return fraction(a, b);
+            }
+            if (cmd == "binom" || cmd == "dbinom" || cmd == "tbinom") {
+                auto a = requiredGroup();
+                auto b = requiredGroup();
+                return binomial(a, b);
+            }
+            if (cmd == "overline" || cmd == "underline")
+                return overUnder(requiredGroup(), cmd == "overline");
+            if (cmd == "hat" || cmd == "widehat" || cmd == "bar" || cmd == "vec" || cmd == "tilde" ||
+                cmd == "widetilde" || cmd == "dot" || cmd == "ddot" || cmd == "check")
+                return accented(requiredGroup(), cmd);
+            if (cmd == "pmod") {
+                Box out;
+                out.add(glyphs(" (mod ", "times"), 0.15);
+                out.add(requiredGroup(), out.w);
+                out.add(glyphs(")", "times"), out.w);
+                return out;
             }
             if (cmd == "sqrt") {
                 space();
@@ -325,17 +459,38 @@ struct Parser {
                 }
                 return radical(requiredGroup());
             }
-            if (cmd == "left" || cmd == "right" || cmd == "displaystyle" || cmd == "limits" ||
-                cmd == "noindent")
+            if (QStringList{"left",     "right",     "middle",   "big",          "Big",
+                            "bigg",     "Bigg",      "bigl",     "bigr",         "Bigl",
+                            "Bigr",     "biggl",     "biggr",    "Biggl",        "Biggr",
+                            "bigm",     "Bigm",      "displaystyle", "textstyle", "scriptstyle",
+                            "scriptscriptstyle", "limits", "nolimits", "noindent", "allowbreak"}
+                    .contains(cmd))
                 return {};
             if (cmd == "quad" || cmd == "qquad")
                 return Box{cmd == "quad" ? 1. : 2.};
-            if (cmd == "text" || cmd == "mathrm" || cmd == "operatorname")
+            if (cmd == "enspace")
+                return Box{.5};
+            if (cmd == "thinspace" || cmd == "medspace" || cmd == "thickspace")
+                return Box{cmd == "thinspace" ? .17 : cmd == "medspace" ? .22 : .28};
+            if (QStringList{"text", "mathrm", "operatorname", "textrm", "textnormal", "textup", "textsf",
+                            "texttt", "mathsf", "mathtt", "mathbb", "mathcal", "mathfrak", "mathscr"}
+                    .contains(cmd))
                 return glyphs(literal(), "times");
-            if (QStringList{"sin", "cos", "tan", "log", "ln", "lim", "min", "max", "exp", "arctan"}.contains(
-                    cmd))
-                return glyphs(cmd, "times");
-            require(symbols().contains(cmd));
+            if (QStringList{"mathbf", "textbf", "boldsymbol", "bm"}.contains(cmd))
+                return glyphs(literal(), "timesbd");
+            if (cmd == "mathit" || cmd == "textit")
+                return glyphs(literal(), "timesi");
+            if (operatorNames().contains(cmd)) {
+                Box out = glyphs(cmd == "bmod" ? "mod" : cmd, "times");
+                if (QStringList{"lim", "limsup", "liminf", "min", "max", "argmin", "argmax", "inf", "sup"}
+                        .contains(cmd))
+                    out.limits = true;
+                if (cmd == "bmod")
+                    out.w += .12;
+                return out;
+            }
+            require(symbols().contains(cmd),
+                    tr2("不支持的命令：\\%1", "unsupported command \\%1").arg(cmd));
             return symbol(symbols().value(cmd));
         }
         if (!script && peek().isDigit()) {
@@ -354,13 +509,16 @@ struct Parser {
             auto word = name();
             if (symbols().contains(word))
                 return symbol(symbols().value(word));
-            if (QStringList{"sin", "cos", "tan", "log", "lim", "ln", "exp"}.contains(word))
+            if (QStringList{"sin", "cos", "tan", "log", "lim", "ln", "exp", "det", "sgn", "min", "max",
+                            "inf", "sup"}
+                    .contains(word))
                 return glyphs(word, "times");
             pos = prev;
         }
         auto ch = peek();
         ++pos;
-        require(!QString("}^_$#&").contains(ch));
+        require(!QString("}^_$#&").contains(ch),
+                tr2("意外字符：%1", "unexpected character %1").arg(ch));
         return symbol(ch);
     }
     Box scripted() {
@@ -441,7 +599,7 @@ bool bareMath(QString line) {
         text.contains("->") || text.contains("::") || text.startsWith('#'))
         return false;
     static const QRegularExpression tex(
-        R"(^\s*(?:\\[A-Za-z]+|[a-zA-Z0-9()+*/= ^_{}\[\].-]*\\(?:frac|dfrac|sqrt|int|sum|begin|pi|alpha|beta)\b))");
+        R"(^\s*(?:\\[A-Za-z]+|[a-zA-Z0-9()+*/= ^_{}\[\].-]*\\(?:frac|dfrac|sqrt|int|sum|prod|lim|det|binom|overline|mathbf|mathbb|begin|pi|alpha|beta)\b))");
     if (text.startsWith("\\\\"))
         return false;
     if (tex.match(text).hasMatch())

@@ -59,8 +59,8 @@ static qint64 images(Pdf& pdf, const QList<int>& pages, const QString& folder, i
 }
 static void run(const QStringList& args) {
     // All output goes into a private staging directory supplied by the queue.
-    check(args.size() == 10 && args[9] == "studio-0.3.1", "后台程序版本或参数不符，请完整解压 0.3.1。",
-          "Worker version or arguments mismatch. Extract all files for 0.3.1.");
+    check(args.size() == 10 && args[9] == "studio-0.3.2", "后台程序版本或参数不符，请完整解压 0.3.2。",
+          "Worker version or arguments mismatch. Extract all files for 0.3.2.");
     english = args[8] == "en";
     const auto kind = args[1], output = args[3], option = args[5];
     QElapsedTimer timer;

@@ -29,12 +29,53 @@ int main(int argc, char** argv) {
             ensure(!compose(x, 16).rich, x);
         for (QString bad : {"$\\unknown{x}$", "$$x^{2$$", R"(\[\frac{1}\])", R"($\input{bad}$)"}) {
             bool caught = false;
+            QString detail;
             try {
                 compose(bad, 18);
-            } catch (const QString&) {
+            } catch (const QString& err) {
                 caught = true;
+                detail = err;
             }
             ensure(caught && !compose(bad, 18, MathMode::Plain).rich, "reject and preserve " + bad);
+            if (bad.contains("unknown"))
+                ensure(detail.contains("\\unknown"), "diagnostic mentions unknown command");
+            if (bad.contains("input"))
+                ensure(detail.contains("\\input"), "diagnostic mentions blocked command");
+        }
+        // Extended common academic/AI LaTeX coverage (determinant, dots, styles, accents, binom, norms).
+        const QString determinant =
+            R"($$A = \begin{pmatrix} a_{11} & a_{12} & a_{13} \\ a_{21} & a_{22} & a_{23} \\ a_{31} & a_{32} & a_{33} \end{pmatrix}, \quad \det(A) = \sum_{\sigma \in S_3} \text{sgn}(\sigma) \prod_{i=1}^{3} a_{i,\sigma(i)}$$)";
+        for (const QString& ext : QStringList{
+                 determinant,
+                 R"($$\mathbf{A} \in \mathbb{R}^{3 \times 3}, \quad \mathcal{L}(x) = \hat{y} + \bar{x} + \vec{v}$$)",
+                 R"($$\begin{bmatrix} 1 & \cdots & n \\ \vdots & \ddots & \vdots \\ n & \cdots & 1 \end{bmatrix}$$)",
+                 R"($$\binom{n}{k} = \frac{n!}{k!(n-k)!}$$)",
+                 R"($$\overline{x+y} = \underline{z}$$)",
+                 R"($$x \mapsto x^2, \quad a \implies b \iff c \subseteq d \supseteq e$$)",
+                 R"($$\arg\max_x f(x), \inf S, \sup S, \dim(\ker A)$$)",
+                 R"($$\begin{Bmatrix} 1 & 2 \\ 3 & 4 \end{Bmatrix} \begin{Vmatrix} x \\ y \end{Vmatrix}$$)",
+                 R"($$\Big( \frac{1}{2} \Big) + \big[ x \big] + \|v\|_2$$)",
+                 R"($$\begin{aligned} f(x) &= x^2 + 2x + 1 \\ &= (x+1)^2 \end{aligned}$$)",
+             })
+            ensure(!compose(ext, 16).math.isEmpty(), "extended formula " + ext.left(42));
+        // Save and render the determinant formula to verify vector output visually.
+        Source detDoc{blank()};
+        detDoc.bytes =
+            change(detDoc, {Op::Insert, 0, -1, determinant, {}, 14, QColor("#143e52"), {32., 720.}});
+        checkpoint(dir.filePath("determinant.pdf"), detDoc.bytes);
+        Pdf detPdf({detDoc.bytes});
+        ensure(objects(detPdf.page(0).get()).first().text == determinant, "determinant source round-trips");
+        ensure(detPdf.render(0, {1190, 1684}).save(dir.filePath("determinant.png")), "determinant rendered");
+        // Guard against symbol table shifts by comparing rendered outlines with literal glyphs.
+        for (const auto& pair : QList<QPair<QString, QString>>{
+                 {"\\in", "∈"}, {"\\notin", "∉"}, {"\\subset", "⊂"}, {"\\subseteq", "⊆"},
+                 {"\\implies", "⇒"}, {"\\iff", "⇔"}, {"\\forall", "∀"}, {"\\exists", "∃"},
+                 {"\\therefore", "∴"}, {"\\because", "∵"}, {"\\emptyset", "∅"}}) {
+            auto a = compose("$" + pair.first + "$", 16).math.boundingRect();
+            auto b = compose("$" + pair.second + "$", 16).math.boundingRect();
+            ensure(qAbs(a.width() - b.width()) < .1 && qAbs(a.height() - b.height()) < .1 &&
+                       qAbs(a.top() - b.top()) < .1,
+                   "symbol matches glyph " + pair.first);
         }
         ensure(!compose("已知 x^2+y^2=r^2，求半径。", 16).math.isEmpty(), "undelimited Chinese / ASCII");
         ensure(!compose(R"(计算 \frac{a}{b}，再求值。)", 16).math.isEmpty(), "undelimited Chinese / LaTeX");

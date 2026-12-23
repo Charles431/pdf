@@ -1,3 +1,12 @@
+# PDF Studio 0.3.2 增量验收记录
+
+2026-12-24，Windows 11 x64，分支 `dev/v0.3.2`（基于 `75367e0`），Release（`work/release032`）。
+
+- **编译与测试**　36/36 零错误零警告。全量 CTest 9/9 通过（29.58 s）；修复符号表改为显式键值对后，重编并复跑 `canvas_math` + `formulas`（4.23 s）及 `verify_math.py` 全部通过。目视复核 `determinant.png`，确认 3×3 矩阵、`\det(A)`、`\sum_{\sigma \in S_3}`（`∈` 准确）、`\text{sgn}(\sigma)`、`\prod_{i=1}^{3} a_{i,\sigma(i)}` 渲染正确。
+- **打包与原生启动**　`outputs/v0.3.2/PDFStudio-0.3.2-win-x64`（隔离 PATH、`QT_QPA_PLATFORM=windows`）窗口检测 880 ms，工作集 93.7 MiB，9/9 随包 DLL/插件匹配，正常退出；打包后 `PDFStudioWorker.exe` 通过 `verify_tasks.py`。`v0.3.0` 与 `v0.3.1` 全部发行文件保留未动。
+
+---
+
 # PDF Studio 0.3.1 增量验收记录
 
 2026-12-23，Windows 11 x64，分支 `dev/v0.3.1`（基于 `d12b87d`），Release（`work/release031`），MinGW-w64 GCC 13.1.0、Qt Widgets 6.10.3、PDFium 8206、Tesseract 5.5.6、Leptonica 1.87.0、qpdf 12.4.4。
